@@ -1654,7 +1654,14 @@ const DocenciaServicio = () => {
         Array.isArray(existingAnexo?.planes) && existingAnexo.planes.length > 0
           ? existingAnexo.planes
           : [],
-      nombre_IES: existingAnexo ? existingAnexo.nombre_IES || "" : prev.nombre_IES || "Universidad del Valle",
+      // `sheetValuesToObject` normaliza los encabezados de Sheets a minúsculas,
+      // por eso los anexos existentes llegan como `nombre_ies`.
+      nombre_IES: existingAnexo
+        ? existingAnexo.nombre_IES ||
+          existingAnexo.nombre_ies ||
+          existingAnexo["nombre IES"] ||
+          ""
+        : prev.nombre_IES || "Universidad del Valle",
       correo: existingAnexo ? existingAnexo.correo || "" : "",
       director_nombre: existingAnexo ? existingAnexo.director_nombre || "" : prev.director_nombre || "",
       director_cargo: existingAnexo ? existingAnexo.director_cargo || "" : prev.director_cargo || "",

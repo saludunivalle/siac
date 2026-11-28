@@ -54,7 +54,8 @@ const normalizedKey = (key) =>
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]/g, "");
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/pratica/g, "practica");
 
 const readColumn = (row, ...names) => {
   const wanted = names.map(normalizedKey);
@@ -255,25 +256,105 @@ const emptySubject = (period, semanas) => ({
   practicas: [],
 });
 
-const getPracticeValidationError = (practice, subjectName) => {
-  if (!String(subjectName || "").trim()) return "La asignatura es obligatoria.";
-  const required = [
-    ["nombre de la práctica", practice.nombrePractica],
-    ["escenario de práctica", practice.id_escenario],
-    ["semanas de práctica", practice.numero_semanas],
-    ["grupo", practice.grupo],
-    ["número de estudiantes", practice.numero_estudiantes],
-    ["relación", practice.relacion],
-    ["estudiantes beneficiados", practice.estudiantes_beneficiados],
-    ["competencias", practice.competencias],
-    ["evaluación", practice.evaluacion],
-  ];
-  const missing = required.find(([, value]) => String(value ?? "").trim() === "");
-  if (missing) return `Completa el campo ${missing[0]}.`;
-  if (!(practice.resultadosAprendizaje || []).some((item) => String(item || "").trim())) {
-    return "Agrega al menos un resultado de aprendizaje.";
+const getPracticeValidationIssue = (practice, subjectName) => {
+  if (!String(subjectName || "").trim()) {
+    return { field: "subject", message: "La asignatura es obligatoria." };
   }
-  return "";
+  if (Array.isArray(practice.escenarios)) {
+    if (!String(practice.nombrePractica || "").trim()) {
+      return {
+        field: "nombrePractica",
+        message: "El nombre de la práctica es obligatorio.",
+      };
+    }
+    if (!String(practice.competencias || "").trim()) {
+      return { field: "competencias", message: "Completa las competencias." };
+    }
+    if (!String(practice.evaluacion || "").trim()) {
+      return { field: "evaluacion", message: "Completa la evaluación." };
+    }
+    if (!practice.escenarios.length) {
+      return { field: "escenarios", message: "Agrega al menos un escenario." };
+    }
+    for (const scenario of practice.escenarios) {
+      if (!String(scenario.id_escenario || "").trim()) {
+        return {
+          field: "escenario",
+          message: "Selecciona el escenario de práctica.",
+        };
+      }
+      if (!scenario.grupos?.length) {
+        return {
+          field: "grupo",
+          message: "Agrega al menos un grupo por escenario.",
+        };
+      }
+      for (const group of scenario.grupos) {
+        const start = Number(group.semana_inicio);
+        const end = Number(group.semana_fin);
+        if (
+          !Number.isInteger(start) ||
+          !Number.isInteger(end) ||
+          start < 1 ||
+          end < start
+        ) {
+          return {
+            field: "semanas",
+            message: "Completa correctamente las semanas de cada grupo.",
+          };
+        }
+        if (
+          !String(group.numero_estudiantes || "").trim() ||
+          !String(group.relacion || "").trim()
+        ) {
+          return {
+            field: "grupo",
+            message: "Completa estudiantes y relación para cada grupo.",
+          };
+        }
+      }
+    }
+    return null;
+  }
+  const required = [
+    ["nombrePractica", "nombre de la práctica", practice.nombrePractica],
+    ["id_escenario", "escenario de práctica", practice.id_escenario],
+    ["numero_semanas", "semanas de práctica", practice.numero_semanas],
+    ["grupo", "grupo", practice.grupo],
+    [
+      "numero_estudiantes",
+      "número de estudiantes",
+      practice.numero_estudiantes,
+    ],
+    ["relacion", "relación", practice.relacion],
+    [
+      "estudiantes_beneficiados",
+      "estudiantes beneficiados",
+      practice.estudiantes_beneficiados,
+    ],
+    ["competencias", "competencias", practice.competencias],
+    ["evaluacion", "evaluación", practice.evaluacion],
+  ];
+  const missing = required.find(
+    ([, , value]) => String(value ?? "").trim() === "",
+  );
+  if (missing) {
+    return {
+      field: missing[0],
+      message: `Completa el campo ${missing[1]}.`,
+    };
+  }
+  const resultados = practice.resultadosAprendizaje || [];
+  const firstEmptyResult = resultados.findIndex(
+    (item) => !String(item || "").trim(),
+  );
+  if (firstEmptyResult !== -1 || resultados.length === 0) {
+    return {
+      field: `resultado-${Math.max(firstEmptyResult, 0)}`,
+      message: "Agrega al menos un resultado de aprendizaje.",
+    };
+  }
+  return null;
 };
 
 const distributeWeeksToPractices = (practicesList, totalAsigWeeks) => {
@@ -325,7 +406,8 @@ const distributeWeeksToPractices = (practicesList, totalAsigWeeks) => {
 };
 
 const calculatePracticeDerivedValues = (practice) => {
-  const simultaneous = Number(String(practice?.numero_estudiantes || "").match(/\d+/)?.[0]) || 0;
+  const simultaneous =
+    Number(String(practice?.numero_estudiantes || "").match(/\d+/)?.[0]) || 0;
   const groups = Number(String(practice?.grupo || "").match(/\d+/)?.[0]) || 0;
   const beneficiaries = practice?.estudiantes_beneficiados ?? "";
   return [
@@ -339,17 +421,140 @@ const calculatePracticeDerivedValues = (practice) => {
   ];
 };
 
+const scenarioKey = (practice) =>
+  `${String(practice?.idPractica || practice?.nombrePractica || "")}|${String(
+    practice?.id_escenario || "",
+  )}`;
+
+const calculateScenarioDerivedValues = (items) => {
+  const rows = Array.isArray(items) ? items : [];
+  const simultaneous = rows.reduce(
+    (total, item) =>
+      total +
+      (Number(String(item?.numero_estudiantes || "").match(/\d+/)?.[0]) || 0),
+    0,
+  );
+  const groups = rows.length;
+  const groupsPerWeek = rows.reduce(
+    (total, item) =>
+      total +
+      (Number(String(item?.grupos_diferentes_semana || "").match(/\d+/)?.[0]) ||
+        1),
+    0,
+  );
+  const timesInPeriod = rows.reduce(
+    (total, item) =>
+      total +
+      (Number(String(item?.veces_programada_periodo || "").match(/\d+/)?.[0]) ||
+        1),
+    0,
+  );
+  const beneficiaries = rows.reduce(
+    (total, item) =>
+      total +
+      (Number(
+        String(
+          item?.estudiantes_beneficiados || item?.numero_estudiantes || "",
+        ).match(/\d+/)?.[0],
+      ) || 0),
+    0,
+  );
+  return [
+    simultaneous,
+    groups,
+    simultaneous,
+    groupsPerWeek,
+    timesInPeriod,
+    beneficiaries,
+    beneficiaries,
+  ];
+};
+
+const createScenarioModel = (practice, index = 0) => ({
+  localId: `scenario-${Date.now()}-${Math.random()}-${index}`,
+  id_escenario: practice?.id_escenario || "",
+  nombre_escenario: practice?.nombre_escenario || "",
+  grupos: [],
+});
+
 const readCalculatedPracticeValues = (row) => [
-  readColumn(row, "max_estudiantes_simultanea", "numero maximo de estudiantes en practica simultanea"),
-  readColumn(row, "grupos_estudiantes_dia", "numero de grupos de estudiantes que realizaran la practica o rotacion al dia"),
-  readColumn(row, "max_estudiantes_escenario_dia", "maximo numero de estudiantes que podrian desarrollar la practica o rotacion por el escenario al dia"),
-  readColumn(row, "grupos_diferentes_semana", "total de grupos de diferentes estudiantes que podrian desarrollar la practica o rotacion en el escenario a la semana"),
-  readColumn(row, "veces_programada_periodo", "numero de veces que se programara la practica o rotacion"),
-  readColumn(row, "max_beneficiarios_practica", "maximo numero de estudiantes beneficiarios del escenario discriminado por practica o rotacion"),
-  readColumn(row, "max_beneficiarios_periodo", "maximo numero de estudiantes beneficiarios del escenario agrupados por periodo academico"),
+  readColumn(
+    row,
+    "max_estudiantes_simultanea",
+    "numero maximo de estudiantes en practica simultanea",
+  ),
+  readColumn(
+    row,
+    "grupos_estudiantes_dia",
+    "numero de grupos de estudiantes que realizaran la practica o rotacion al dia",
+  ),
+  readColumn(
+    row,
+    "max_estudiantes_escenario_dia",
+    "maximo numero de estudiantes que podrian desarrollar la practica o rotacion por el escenario al dia",
+  ),
+  readColumn(
+    row,
+    "grupos_diferentes_semana",
+    "total de grupos de diferentes estudiantes que podrian desarrollar la practica o rotacion en el escenario a la semana",
+  ),
+  readColumn(
+    row,
+    "veces_programada_periodo",
+    "numero de veces que se programara la practica o rotacion",
+  ),
+  readColumn(
+    row,
+    "max_beneficiarios_practica",
+    "maximo numero de estudiantes beneficiarios del escenario discriminado por practica o rotacion",
+  ),
+  readColumn(
+    row,
+    "max_beneficiarios_periodo",
+    "maximo numero de estudiantes beneficiarios del escenario agrupados por periodo academico",
+  ),
 ];
 
 const normalizePractice = (row) => {
+  const hasScenarioRelation = Boolean(
+    String(readColumn(row, "id_practica_escenario") || "").trim(),
+  );
+  const loadedScenarios = Array.isArray(row?.escenarios)
+    ? row.escenarios
+    : [];
+  const escenarios = loadedScenarios.length
+    ? loadedScenarios.map((scenario, scenarioIndex) => ({
+        ...createScenarioModel(
+          {
+            id_escenario: scenario.id_escenario,
+            nombre_escenario: scenario.nombre_escenario,
+          },
+          scenarioIndex,
+        ),
+        ...scenario,
+        localId:
+          scenario.localId ||
+          `loaded-scenario-${scenario.id_practica_escenario || scenario.id_escenario || scenarioIndex}`,
+        grupos: (scenario.grupos || []).map((group, groupIndex) => ({
+          localId:
+            group.localId ||
+            `loaded-group-${group.id_practica_escenario_grupo || groupIndex}`,
+          ...group,
+        })),
+      }))
+    : [
+        {
+          ...createScenarioModel({
+            id_escenario: hasScenarioRelation
+              ? readColumn(row, "id_escenario", "ID Escenario", "idescenario")
+              : "",
+            nombre_escenario: hasScenarioRelation
+              ? readColumn(row, "nombre_escenario", "Escenario", "institucion")
+              : "",
+          }),
+          grupos: [],
+        },
+      ];
   const ra = String(
     readColumn(
       row,
@@ -377,39 +582,42 @@ const normalizePractice = (row) => {
       "numero_actividades",
     ),
     evaluacion: readColumn(row, "Evaluacion", "evaluacion"),
-    id_escenario: readColumn(
-      row,
-      "id_escenario",
-      "ID Escenario",
-      "idescenario",
-    ),
-    nombre_escenario: readColumn(
-      row,
-      "nombre_escenario",
-      "Escenario",
-      "nombre escenario",
-      "institucion",
-    ),
-    numero_semanas: readColumn(
-      row,
-      "numero_semanas",
-      "semanas",
-      "numero semanas",
-    ),
-    grupo: readColumn(row, "grupo", "Grupo"),
-    numero_estudiantes: readColumn(
-      row,
-      "numero_estudiantes",
-      "estudiantes",
-      "numero estudiantes",
-    ),
-    relacion: readColumn(row, "relacion", "Relacion", "relación", "Relación"),
-    estudiantes_beneficiados: readColumn(
-      row,
-      "estudiantes_beneficiados",
-      "beneficiados",
-      "estudiantes beneficiados",
-    ),
+    id_escenario: hasScenarioRelation
+      ? readColumn(row, "id_escenario", "ID Escenario", "idescenario")
+      : "",
+    nombre_escenario: hasScenarioRelation
+      ? readColumn(
+          row,
+          "nombre_escenario",
+          "Escenario",
+          "nombre escenario",
+          "institucion",
+        )
+      : "",
+    numero_semanas: hasScenarioRelation
+      ? readColumn(row, "numero_semanas", "semanas", "numero semanas")
+      : "",
+    grupo: hasScenarioRelation ? readColumn(row, "grupo", "Grupo") : "",
+    numero_estudiantes: hasScenarioRelation
+      ? readColumn(
+          row,
+          "numero_estudiantes",
+          "estudiantes",
+          "numero estudiantes",
+        )
+      : "",
+    relacion: hasScenarioRelation
+      ? readColumn(row, "relacion", "Relacion", "relación", "Relación")
+      : "",
+    estudiantes_beneficiados: hasScenarioRelation
+      ? readColumn(
+          row,
+          "estudiantes_beneficiados",
+          "beneficiados",
+          "estudiantes beneficiados",
+        )
+      : "",
+    escenarios,
     calculatedValues: readCalculatedPracticeValues(row),
   };
 };
@@ -467,6 +675,16 @@ export default function ModalAsignaturas({
             practice.estudiantes_beneficiados === ""
               ? ""
               : Number(practice.estudiantes_beneficiados) || 0,
+          escenarios: (practice.escenarios || []).map((scenario) => ({
+            id_escenario: String(scenario.id_escenario || ""),
+            grupos: (scenario.grupos || []).map((group) => ({
+              grupo: String(group.grupo || ""),
+              semana_inicio: Number(group.semana_inicio) || 0,
+              semana_fin: Number(group.semana_fin) || 0,
+              numero_estudiantes: Number(group.numero_estudiantes) || 0,
+              relacion: String(group.relacion || ""),
+            })),
+          })),
         })),
       })),
     );
@@ -526,155 +744,407 @@ export default function ModalAsignaturas({
         urlEndPoint: ENDPOINT,
       }),
       loadPracticas(),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "PRACTICA_ESCENARIO",
+        urlEndPoint: ENDPOINT,
+      }).catch(() => ({ data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "PRACTICA_ESCENARIO_GRUPO",
+        urlEndPoint: ENDPOINT,
+      }).catch(() => ({ data: [] })),
     ])
-      .then(([responseAsignaturas, practicasList]) => {
-        if (!activo) return;
-        const data = Array.isArray(responseAsignaturas?.data)
-          ? responseAsignaturas.data
-          : [];
+      .then(
+        ([
+          responseAsignaturas,
+          practicasList,
+          escenariosResponse,
+          gruposResponse,
+        ]) => {
+          if (!activo) return;
+          const data = Array.isArray(responseAsignaturas?.data)
+            ? responseAsignaturas.data
+            : [];
 
-        const idProgStr = String(idPrograma).trim().toLowerCase();
-        setAllPracticasList(practicasList || []);
+          const idProgStr = String(idPrograma).trim().toLowerCase();
+          const scenarioRows = Array.isArray(escenariosResponse?.data)
+            ? escenariosResponse.data
+            : [];
+          const groupRows = Array.isArray(gruposResponse?.data)
+            ? gruposResponse.data
+            : [];
+          // Las filas de grupo contienen la ficha real que se editó en el
+          // primer recorrido. Se usan como fuente principal y se enriquecen
+          // con el escenario correspondiente cuando está disponible.
+          const scenarioRowsFromGroups = groupRows.map((group) => {
+            const groupRelation = String(
+              readColumn(group, "id_practica_escenario", "id_pratica_escenario") || "",
+            ).trim().toLowerCase();
+            const relatedScenario = scenarioRows.find(
+              (scenario) =>
+                String(
+                  readColumn(scenario, "id_practica_escenario", "id_pratica_escenario") || "",
+                ).trim().toLowerCase() === groupRelation,
+            );
+            return { ...group, ...(relatedScenario || {}) };
+          });
+          const persistedScenarioRows =
+            scenarioRows.length > 0 ? scenarioRows : scenarioRowsFromGroups;
+          const expandedPracticas = persistedScenarioRows.length
+            ? persistedScenarioRows.map((scenario) => {
+                const scenarioPracticeVal = String(
+                  readColumn(scenario, "id_practica", "ID Práctica", "id") || "",
+                ).trim().toLowerCase();
+                const base =
+                  (practicasList || []).find(
+                    (practice) => {
+                      const pCode = String(
+                        readColumn(practice, "ID Práctica", "id_practica") || "",
+                      ).trim().toLowerCase();
+                      const pId = String(
+                        readColumn(practice, "id", "ID") || "",
+                      ).trim().toLowerCase();
+                      return (
+                        (pCode && pCode === scenarioPracticeVal) ||
+                        (pId && pId === scenarioPracticeVal)
+                      );
+                    },
+                  ) || {};
+                const scenarioRelation = String(
+                  readColumn(scenario, "id_practica_escenario", "id_pratica_escenario") || "",
+                ).trim().toLowerCase();
+                const scenarioPracticeId = String(
+                  readColumn(scenario, "id_practica") || "",
+                ).trim().toLowerCase();
+                const scenarioId = String(
+                  readColumn(scenario, "id_escenario", "ID Escenario", "idescenario") || "",
+                ).trim().toLowerCase();
+                const groups = groupRows.filter((item) => {
+                  const groupRelation = String(
+                    readColumn(item, "id_practica_escenario", "id_pratica_escenario") || "",
+                  ).trim().toLowerCase();
+                  const groupId = String(
+                    readColumn(item, "id_practica_escenario_grupo") || "",
+                  ).trim().toLowerCase();
+                  const groupPracticeId = String(
+                    readColumn(item, "id_practica") || "",
+                  ).trim().toLowerCase();
+                  const groupEscenarioId = String(
+                    readColumn(item, "id_escenario", "ID Escenario", "idescenario") || "",
+                  ).trim().toLowerCase();
+                  const basePracCode = String(
+                    readColumn(base, "ID Práctica", "id_practica") || "",
+                  ).trim().toLowerCase();
+                  const basePracId = String(
+                    readColumn(base, "id") || "",
+                  ).trim().toLowerCase();
 
-        const practicasDelPrograma = (practicasList || []).filter((p) => {
-          const pId = String(
-            readColumn(p, "ID_PROGRAMA", "id_programa", "id programa") || "",
-          )
-            .trim()
-            .toLowerCase();
-          return pId === idProgStr;
-        });
-        setPracticasList(practicasDelPrograma);
-        const practicesForSubject = (name, totalAsigWeeks) => {
-          const raw = practicasDelPrograma
-            .filter(
-              (practice) =>
-                getSubjectName(practice).trim().toLowerCase() ===
-                String(name || "")
-                  .trim()
-                  .toLowerCase(),
-            )
-            .map(normalizePractice);
-          const seenPractices = new Set();
-          const uniquePractices = raw.filter((practice) => {
-            const key = String(
-              practice.id || practice.idPractica || practice.nombrePractica || practice.localId,
+                  return (
+                    (scenarioRelation && groupRelation === scenarioRelation) ||
+                    (scenarioRelation && groupId.startsWith(`${scenarioRelation}-`)) ||
+                    ((groupPracticeId === scenarioPracticeId ||
+                      groupPracticeId === basePracCode ||
+                      groupPracticeId === basePracId) &&
+                      ((scenarioId && groupEscenarioId === scenarioId) ||
+                        (scenarioId && groupId.includes(`-esc-${scenarioId}-`))))
+                  );
+                });
+                const firstGroup = groups[0] || null;
+                const scenarioRelationId =
+                  readColumn(
+                    scenario,
+                    "id_practica_escenario",
+                    "id_pratica_escenario",
+                  ) ||
+                  (scenarioPracticeVal && scenarioId
+                    ? `${scenarioPracticeVal}-ESC-${scenarioId}`
+                    : "");
+                const scenarioModel = {
+                  localId: `loaded-scenario-${scenarioRelationId || Date.now()}`,
+                  id_practica_escenario: scenarioRelationId,
+                  id_escenario: readColumn(
+                    scenario,
+                    "id_escenario",
+                    "ID Escenario",
+                    "idescenario",
+                  ),
+                  nombre_escenario: readColumn(
+                    scenario,
+                    "nombre_escenario",
+                    "Escenario",
+                    "institucion",
+                  ),
+                  grupos: groups.map((group, groupIndex) => ({
+                    localId: `loaded-group-${readColumn(
+                      group,
+                      "id_practica_escenario_grupo",
+                    ) || groupIndex}`,
+                    id_grupo: readColumn(
+                      group,
+                      "id_practica_escenario_grupo",
+                    ),
+                    id_practica_escenario_grupo: readColumn(
+                      group,
+                      "id_practica_escenario_grupo",
+                    ),
+                    grupo: readColumn(group, "grupo"),
+                    numero_estudiantes: readColumn(
+                      group,
+                      "numero_estudiantes",
+                    ),
+                    relacion: readColumn(group, "relacion", "relación"),
+                    estudiantes_beneficiados: readColumn(
+                      group,
+                      "estudiantes_beneficiados",
+                    ),
+                    numero_semanas: readColumn(
+                      group,
+                      "numero_semanas",
+                      "semanas",
+                    ),
+                    semana_inicio: readColumn(group, "semana_inicio"),
+                    semana_fin: readColumn(group, "semana_fin"),
+                  })),
+                };
+                return {
+                  ...base,
+                  ...scenario,
+                  escenarios: [scenarioModel],
+                  grupo: firstGroup ? readColumn(firstGroup, "grupo") : "",
+                  numero_estudiantes: firstGroup
+                    ? readColumn(firstGroup, "numero_estudiantes")
+                    : "",
+                  relacion: firstGroup
+                    ? readColumn(firstGroup, "relacion", "relación")
+                    : "",
+                  estudiantes_beneficiados: firstGroup
+                    ? readColumn(firstGroup, "estudiantes_beneficiados")
+                    : "",
+                  numero_semanas: firstGroup
+                    ? readColumn(firstGroup, "numero_semanas", "semanas")
+                    : "",
+                  semana_inicio: firstGroup
+                    ? readColumn(firstGroup, "semana_inicio")
+                    : "",
+                  semana_fin: firstGroup
+                    ? readColumn(firstGroup, "semana_fin")
+                    : "",
+                };
+              })
+            : practicasList || [];
+          setAllPracticasList(expandedPracticas);
+          const loadedScenarioOptions = expandedPracticas
+            .flatMap((practice) => practice.escenarios || [])
+            .filter((scenario) => scenario.id_escenario)
+            .map((scenario) => ({
+              id: scenario.id_escenario,
+              nombre: scenario.nombre_escenario,
+            }));
+          if (loadedScenarioOptions.length > 0) {
+            setEscenarios((current) => {
+              const options = [...(current || [])];
+              loadedScenarioOptions.forEach((loaded) => {
+                if (!options.some((item) => String(item.id) === String(loaded.id))) {
+                  options.push(loaded);
+                }
+              });
+              return options;
+            });
+          }
+
+          const practicasDelPrograma = expandedPracticas.filter((p) => {
+            const pId = String(
+              readColumn(p, "ID_PROGRAMA", "id_programa", "id programa") || "",
             )
               .trim()
               .toLowerCase();
-            if (seenPractices.has(key)) return false;
-            seenPractices.add(key);
+            return pId === idProgStr;
+          });
+          setPracticasList(practicasDelPrograma);
+          const practicesForSubject = (name, totalAsigWeeks) => {
+            const raw = practicasDelPrograma
+              .filter(
+                (practice) =>
+                  getSubjectName(practice).trim().toLowerCase() ===
+                  String(name || "")
+                    .trim()
+                    .toLowerCase(),
+              )
+              .map(normalizePractice);
+            const uniquePractices = [];
+            raw.forEach((practice) => {
+              const key = String(
+                practice.id ||
+                  practice.idPractica ||
+                  practice.nombrePractica ||
+                  practice.localId,
+              )
+                .trim()
+                .toLowerCase();
+              const existing = uniquePractices.find(
+                (item) =>
+                  String(
+                    item.id ||
+                      item.idPractica ||
+                      item.nombrePractica ||
+                      item.localId,
+                  )
+                    .trim()
+                    .toLowerCase() === key,
+              );
+              if (!existing) {
+                uniquePractices.push(practice);
+                return;
+              }
+              (practice.escenarios || []).forEach((scenario) => {
+                const scenarioKey =
+                  scenario.id_practica_escenario ||
+                  scenario.id_escenario ||
+                  scenario.localId;
+                const existingScenario = (existing.escenarios || []).find(
+                  (item) =>
+                    (item.id_practica_escenario ||
+                      item.id_escenario ||
+                      item.localId) === scenarioKey,
+                );
+                if (existingScenario) {
+                  if (
+                    (!existingScenario.grupos ||
+                      existingScenario.grupos.length === 0) &&
+                    scenario.grupos?.length > 0
+                  ) {
+                    existingScenario.grupos = scenario.grupos;
+                  }
+                } else {
+                  existing.escenarios.push(scenario);
+                }
+              });
+            });
+            return distributeWeeksToPractices(uniquePractices, totalAsigWeeks);
+          };
+
+          // 1. Asignaturas ya existentes en la BD para este programa
+          const existingRowsRaw = data
+            .filter(
+              (item) =>
+                String(readColumn(item, "id_programa", "ID_PROGRAMA") || "")
+                  .trim()
+                  .toLowerCase() === idProgStr,
+            )
+            .map((item) => {
+              let numPer = periodNumber(
+                readColumn(
+                  item,
+                  "numero_periodo",
+                  "PERÍODO ACADÉMICO",
+                  "periodo",
+                ),
+              );
+              if (esAnual && totalPeriodos > 0 && numPer > totalPeriodos) {
+                numPer = Math.ceil(numPer / 2);
+              }
+              const asigName =
+                readColumn(
+                  item,
+                  "nombre_asignatura",
+                  "NOMBRE DE LA ASIGNATURA",
+                ) || item.nombre_asignatura;
+              const asigWeeks =
+                Number(
+                  readColumn(item, "numero_semanas") || item.numero_semanas,
+                ) || semanasPeriodo;
+              return {
+                ...item,
+                id: readColumn(item, "id") || item.id,
+                id_programa:
+                  readColumn(item, "id_programa", "ID_PROGRAMA") ||
+                  item.id_programa,
+                numero_periodo: numPer,
+                nombre_asignatura: asigName,
+                localId:
+                  readColumn(item, "id") ||
+                  item.id ||
+                  `${Date.now()}-${Math.random()}`,
+                numero_semanas: asigWeeks,
+                practicas: practicesForSubject(asigName, asigWeeks),
+              };
+            });
+          const existingRowKeys = new Set();
+          const existingRows = existingRowsRaw.filter((row) => {
+            const key = `${periodNumber(row.numero_periodo)}___${String(
+              row.nombre_asignatura || "",
+            )
+              .trim()
+              .toLowerCase()}`;
+            if (existingRowKeys.has(key)) return false;
+            existingRowKeys.add(key);
             return true;
           });
-          return distributeWeeksToPractices(uniquePractices, totalAsigWeeks);
-        };
 
-        // 1. Asignaturas ya existentes en la BD para este programa
-        const existingRowsRaw = data
-          .filter(
-            (item) =>
-              String(readColumn(item, "id_programa", "ID_PROGRAMA") || "")
-                .trim()
-                .toLowerCase() === idProgStr,
-          )
-          .map((item) => {
-            let numPer = periodNumber(
-              readColumn(
-                item,
-                "numero_periodo",
-                "PERÍODO ACADÉMICO",
-                "periodo",
-              ),
-            );
-            if (esAnual && totalPeriodos > 0 && numPer > totalPeriodos) {
-              numPer = Math.ceil(numPer / 2);
+          // 2. Extraer asignaturas de la hoja PRACTICAS para este programa
+          const practicasDelProg = practicasDelPrograma;
+
+          const seenKeys = new Set();
+          const practicasRowsToAdd = [];
+
+          practicasDelProg.forEach((p) => {
+            let nombreAsig = getSubjectName(p);
+            const rawPeriodo = getPeriodoRaw(p);
+            let periodoNum = parsePeriodoToNumber(rawPeriodo);
+            if (!nombreAsig || !periodoNum) return;
+            if (esAnual && totalPeriodos > 0 && periodoNum > totalPeriodos) {
+              periodoNum = Math.ceil(periodoNum / 2);
             }
-            const asigName =
-              readColumn(
-                item,
-                "nombre_asignatura",
-                "NOMBRE DE LA ASIGNATURA",
-              ) || item.nombre_asignatura;
-            const asigWeeks =
-              Number(
-                readColumn(item, "numero_semanas") || item.numero_semanas,
-              ) || semanasPeriodo;
-            return {
-              ...item,
-              id: readColumn(item, "id") || item.id,
-              id_programa:
-                readColumn(item, "id_programa", "ID_PROGRAMA") ||
-                item.id_programa,
-              numero_periodo: numPer,
-              nombre_asignatura: asigName,
-              localId:
-                readColumn(item, "id") ||
-                item.id ||
-                `${Date.now()}-${Math.random()}`,
-              numero_semanas: asigWeeks,
-              practicas: practicesForSubject(asigName, asigWeeks),
-            };
+
+            // La hoja PRACTICAS almacena el ID de la asignatura en la columna
+            // "nombre de la asignatura...". Si coincide con el id de una fila
+            // ya cargada desde ASIGNATURAS, usamos el nombre real de esa fila
+            // para evitar duplicados con el ID como nombre.
+            const matchById = existingRows.find(
+              (r) =>
+                String(r.id || "").trim() === String(nombreAsig).trim() &&
+                periodNumber(r.numero_periodo) === Number(periodoNum),
+            );
+            if (matchById) {
+              // Ya existe la asignatura con nombre real → no agregar duplicado
+              return;
+            }
+
+            const dedupeKey = `${periodoNum}___${nombreAsig.toLowerCase()}`;
+            if (seenKeys.has(dedupeKey)) return;
+            seenKeys.add(dedupeKey);
+
+            // Verificar si ya existe en existingRows por nombre
+            const yaExiste = existingRows.some(
+              (r) =>
+                periodNumber(r.numero_periodo) === Number(periodoNum) &&
+                String(r.nombre_asignatura || "")
+                  .trim()
+                  .toLowerCase() === nombreAsig.toLowerCase(),
+            );
+
+            if (!yaExiste) {
+              practicasRowsToAdd.push({
+                localId: `${Date.now()}-${Math.random()}`,
+                id: "", // lista para ser guardada
+                id_programa: idPrograma,
+                numero_periodo: periodoNum,
+                periodoRaw: String(rawPeriodo).trim().toUpperCase(),
+                nombre_asignatura: nombreAsig,
+                numero_semanas: semanasPeriodo,
+                fromPracticas: true,
+                practicas: practicesForSubject(nombreAsig, semanasPeriodo),
+              });
+            }
           });
-        const existingRowKeys = new Set();
-        const existingRows = existingRowsRaw.filter((row) => {
-          const key = `${periodNumber(row.numero_periodo)}___${String(
-            row.nombre_asignatura || "",
-          )
-            .trim()
-            .toLowerCase()}`;
-          if (existingRowKeys.has(key)) return false;
-          existingRowKeys.add(key);
-          return true;
-        });
 
-        // 2. Extraer asignaturas de la hoja PRACTICAS para este programa
-        const practicasDelProg = practicasDelPrograma;
-
-        const seenKeys = new Set();
-        const practicasRowsToAdd = [];
-
-        practicasDelProg.forEach((p) => {
-          const nombreAsig = getSubjectName(p);
-          const rawPeriodo = getPeriodoRaw(p);
-          let periodoNum = parsePeriodoToNumber(rawPeriodo);
-          if (!nombreAsig || !periodoNum) return;
-          if (esAnual && totalPeriodos > 0 && periodoNum > totalPeriodos) {
-            periodoNum = Math.ceil(periodoNum / 2);
-          }
-
-          const dedupeKey = `${periodoNum}___${nombreAsig.toLowerCase()}`;
-          if (seenKeys.has(dedupeKey)) return;
-          seenKeys.add(dedupeKey);
-
-          // Verificar si ya existe en existingRows
-          const yaExiste = existingRows.some(
-            (r) =>
-              periodNumber(r.numero_periodo) === Number(periodoNum) &&
-              String(r.nombre_asignatura || "")
-                .trim()
-                .toLowerCase() === nombreAsig.toLowerCase(),
-          );
-
-          if (!yaExiste) {
-            practicasRowsToAdd.push({
-              localId: `${Date.now()}-${Math.random()}`,
-              id: "", // lista para ser guardada
-              id_programa: idPrograma,
-              numero_periodo: periodoNum,
-              periodoRaw: String(rawPeriodo).trim().toUpperCase(),
-              nombre_asignatura: nombreAsig,
-              numero_semanas: semanasPeriodo,
-              fromPracticas: true,
-              practicas: practicesForSubject(nombreAsig, semanasPeriodo),
-            });
-          }
-        });
-
-        const mergedRows = [...existingRows, ...practicasRowsToAdd];
-        initialSnapshotRef.current = serializeAsignaturasSnapshot(mergedRows);
-        setRows(mergedRows);
-        setPeriodoActivo(0);
-      })
+          const mergedRows = [...existingRows, ...practicasRowsToAdd];
+          initialSnapshotRef.current = serializeAsignaturasSnapshot(mergedRows);
+          setRows(mergedRows);
+          setPeriodoActivo(0);
+        },
+      )
       .catch((err) => {
         console.error("Error al cargar asignaturas:", err);
         if (activo) setError("No se pudieron cargar las asignaturas.");
@@ -827,7 +1297,9 @@ export default function ModalAsignaturas({
       resultadosAprendizaje: [""],
       numeroActividades: "",
       evaluacion: "",
+      escenarios: [],
     };
+    practice.escenarios = [createScenarioModel(practice)];
     setRows((current) =>
       current.map((item) =>
         item.localId === row.localId
@@ -837,6 +1309,241 @@ export default function ModalAsignaturas({
     );
     setExpandedPractices((prev) => ({ ...prev, [practice.localId]: true }));
   };
+
+  const addScenarioToPractice = (row, practice) => {
+    setRows((current) =>
+      current.map((item) =>
+        item.localId === row.localId
+          ? {
+              ...item,
+              practicas: (item.practicas || []).map((currentPractice) =>
+                currentPractice.localId === practice.localId
+                  ? {
+                      ...currentPractice,
+                      escenarios: [
+                        ...(currentPractice.escenarios || []),
+                        createScenarioModel(
+                          currentPractice,
+                          currentPractice.escenarios?.length || 0,
+                        ),
+                      ],
+                    }
+                  : currentPractice,
+              ),
+            }
+          : item,
+      ),
+    );
+  };
+
+  const initializeScenarios = (row, practice) => {
+    setRows((current) =>
+      current.map((item) =>
+        item.localId === row.localId
+          ? {
+              ...item,
+              practicas: (item.practicas || []).map((currentPractice) =>
+                currentPractice.localId === practice.localId
+                  ? {
+                      ...currentPractice,
+                      escenarios: [createScenarioModel(currentPractice)],
+                    }
+                  : currentPractice,
+              ),
+            }
+          : item,
+      ),
+    );
+  };
+
+  const initializeScenarioAndGroup = (row, practice) => {
+    const scenario = createScenarioModel(practice);
+    scenario.grupos.push({
+      localId: `group-${Date.now()}-${Math.random()}`,
+      id_grupo: "",
+      grupo: "2",
+      numero_estudiantes: "",
+      relacion: "",
+      estudiantes_beneficiados: "",
+      numero_semanas: "",
+      semana_inicio: "",
+      semana_fin: "",
+    });
+    setRows((current) =>
+      current.map((item) =>
+        item.localId === row.localId
+          ? {
+              ...item,
+              practicas: (item.practicas || []).map((currentPractice) =>
+                currentPractice.localId === practice.localId
+                  ? { ...currentPractice, escenarios: [scenario] }
+                  : currentPractice,
+              ),
+            }
+          : item,
+      ),
+    );
+  };
+
+  const addGroupToScenario = (row, practice, scenarioLocalId) => {
+    setRows((current) =>
+      current.map((item) =>
+        item.localId === row.localId
+          ? {
+              ...item,
+              practicas: (item.practicas || []).map((currentPractice) => {
+                if (currentPractice.localId !== practice.localId)
+                  return currentPractice;
+                const escenarios = (currentPractice.escenarios || []).map(
+                  (scenario) => {
+                    if (scenario.localId !== scenarioLocalId) return scenario;
+                    const nextGroup = (scenario.grupos || []).length + 1;
+                    return {
+                      ...scenario,
+                      grupos: [
+                        ...(scenario.grupos || []),
+                        {
+                          localId: `group-${Date.now()}-${Math.random()}`,
+                          id_grupo: "",
+                          grupo: String(nextGroup),
+                          numero_estudiantes: "",
+                          relacion: "",
+                          estudiantes_beneficiados: "",
+                          numero_semanas: "",
+                          semana_inicio: "",
+                          semana_fin: "",
+                        },
+                      ],
+                    };
+                  },
+                );
+                return { ...currentPractice, escenarios };
+              }),
+            }
+          : item,
+      ),
+    );
+  };
+
+  const updateScenario = (
+    rowLocalId,
+    practiceLocalId,
+    scenarioLocalId,
+    field,
+    value,
+  ) =>
+    setRows((current) =>
+      current.map((row) =>
+        row.localId !== rowLocalId
+          ? row
+          : {
+              ...row,
+              practicas: (row.practicas || []).map((practice) =>
+                practice.localId !== practiceLocalId
+                  ? practice
+                  : {
+                      ...practice,
+                      escenarios: (practice.escenarios || []).map((scenario) =>
+                        scenario.localId === scenarioLocalId
+                          ? { ...scenario, [field]: value }
+                          : scenario,
+                      ),
+                    },
+              ),
+            },
+      ),
+    );
+
+  const updateGroup = (
+    rowLocalId,
+    practiceLocalId,
+    scenarioLocalId,
+    groupLocalId,
+    field,
+    value,
+  ) =>
+    setRows((current) =>
+      current.map((row) =>
+        row.localId !== rowLocalId
+          ? row
+          : {
+              ...row,
+              practicas: (row.practicas || []).map((practice) =>
+                practice.localId !== practiceLocalId
+                  ? practice
+                  : {
+                      ...practice,
+                      escenarios: (practice.escenarios || []).map((scenario) =>
+                        scenario.localId !== scenarioLocalId
+                          ? scenario
+                          : {
+                              ...scenario,
+                              grupos: (scenario.grupos || []).map((group) =>
+                                group.localId === groupLocalId
+                                  ? { ...group, [field]: value }
+                                  : group,
+                              ),
+                            },
+                      ),
+                    },
+              ),
+            },
+      ),
+    );
+
+  const removeScenario = (rowLocalId, practiceLocalId, scenarioLocalId) =>
+    setRows((current) =>
+      current.map((row) =>
+        row.localId !== rowLocalId
+          ? row
+          : {
+              ...row,
+              practicas: (row.practicas || []).map((practice) =>
+                practice.localId !== practiceLocalId
+                  ? practice
+                  : {
+                      ...practice,
+                      escenarios: (practice.escenarios || []).filter(
+                        (scenario) => scenario.localId !== scenarioLocalId,
+                      ),
+                    },
+              ),
+            },
+      ),
+    );
+
+  const removeGroup = (
+    rowLocalId,
+    practiceLocalId,
+    scenarioLocalId,
+    groupLocalId,
+  ) =>
+    setRows((current) =>
+      current.map((row) =>
+        row.localId !== rowLocalId
+          ? row
+          : {
+              ...row,
+              practicas: (row.practicas || []).map((practice) =>
+                practice.localId !== practiceLocalId
+                  ? practice
+                  : {
+                      ...practice,
+                      escenarios: (practice.escenarios || []).map((scenario) =>
+                        scenario.localId !== scenarioLocalId
+                          ? scenario
+                          : {
+                              ...scenario,
+                              grupos: (scenario.grupos || []).filter(
+                                (group) => group.localId !== groupLocalId,
+                              ),
+                            },
+                      ),
+                    },
+              ),
+            },
+      ),
+    );
 
   const removePractice = (rowLocalId, practiceLocalId) =>
     setRows((current) =>
@@ -874,20 +1581,45 @@ export default function ModalAsignaturas({
     const isLastPeriod = esUltimoPeriodo;
     const currentPeriod = periodoActualNum;
     const invalidPractice = rows
-      .filter((row) => periodNumber(row.numero_periodo) === Number(currentPeriod))
-      .flatMap((row) => (row.practicas || []).map((practice) => ({ row, practice })))
-      .find(({ row, practice }) => getPracticeValidationError(practice, row.nombre_asignatura));
+      .filter(
+        (row) => periodNumber(row.numero_periodo) === Number(currentPeriod),
+      )
+      .flatMap((row) =>
+        (row.practicas || []).map((practice) => ({ row, practice })),
+      )
+      .map(({ row, practice }) => ({
+        row,
+        practice,
+        issue: getPracticeValidationIssue(practice, row.nombre_asignatura),
+      }))
+      .find(({ issue }) => issue);
     if (invalidPractice) {
-      setError(getPracticeValidationError(invalidPractice.practice, invalidPractice.row.nombre_asignatura));
-      setExpandedPractices((prev) => ({ ...prev, [invalidPractice.practice.localId]: true }));
+      const { row, practice, issue } = invalidPractice;
+      setError(issue.message);
+      setExpandedPractices((prev) => ({
+        ...prev,
+        [practice.localId]: true,
+      }));
+      requestAnimationFrame(() => {
+        const targetId =
+          issue.field === "subject"
+            ? `subject-field-${row.localId}`
+            : `practice-field-${practice.localId}-${issue.field}`;
+        const target = document.getElementById(targetId);
+        target?.scrollIntoView({ behavior: "smooth", block: "center" });
+        target?.focus?.();
+      });
       return;
     }
     const calculatedValuesMissing = rows.some((row) =>
-      (row.practicas || []).some((practice) =>
-        practice.id &&
-        (!Array.isArray(practice.calculatedValues) ||
-          practice.calculatedValues.length < 7 ||
-          practice.calculatedValues.some((value) => String(value ?? "").trim() === "")),
+      (row.practicas || []).some(
+        (practice) =>
+          practice.id &&
+          (!Array.isArray(practice.calculatedValues) ||
+            practice.calculatedValues.length < 7 ||
+            practice.calculatedValues.some(
+              (value) => String(value ?? "").trim() === "",
+            )),
       ),
     );
     if (
@@ -935,10 +1667,6 @@ export default function ModalAsignaturas({
         row.nombre_asignatura.trim(),
         Number(row.numero_semanas),
         row.horas_independientes_opcion || "1:1",
-        row.estudiantes_beneficiados || "",
-        row.relacion || "",
-        row.grupo || "",
-        row.numero_estudiantes || "",
       ];
       const newRowIds = new Map();
       const insertData = validRows.map((row) => {
@@ -983,55 +1711,91 @@ export default function ModalAsignaturas({
         ),
       );
       const savedPracticeMeta = new Map();
+      const savedBasePractices = new Map();
       const practicesToSave = rows.flatMap((row) =>
-        (row.practicas || []).map((practice) => {
-          const periodLabel = getPeriodoRoman(row.numero_periodo);
-          let sequence = 1;
-          let code =
-            practice.idPractica ||
-            `PRAC-${periodLabel}-${String(sequence).padStart(2, "0")}`;
-          while (!practice.id && usedPracticeCodes.has(code)) {
-            sequence += 1;
-            code = `PRAC-${periodLabel}-${String(sequence).padStart(2, "0")}`;
-          }
-          usedPracticeCodes.add(code);
-          const id = practice.id || nextPracticeId++;
-          savedPracticeMeta.set(practice.localId, { id, idPractica: code });
-          return {
-            id,
-            idPractica: code,
-            row,
-            practice,
-            values: [
+        (row.practicas || []).flatMap((practice) => {
+          const scenarioItems = practice.escenarios?.length
+            ? practice.escenarios.flatMap((scenario) =>
+                (scenario.grupos || []).map((group) => ({
+                  ...practice,
+                  ...scenario,
+                  ...group,
+                  numero_semanas:
+                    Number(group.semana_inicio) && Number(group.semana_fin)
+                      ? Number(group.semana_fin) -
+                        Number(group.semana_inicio) +
+                        1
+                      : group.numero_semanas || "",
+                  scenarioLocalId: scenario.localId,
+                  groupLocalId: group.localId,
+                })),
+              )
+            : [practice];
+          return scenarioItems.map((scenarioPractice) => {
+            const practiceForBase = practice;
+            const periodLabel = getPeriodoRoman(row.numero_periodo);
+            const baseKey = String(
+              practiceForBase.id ||
+                practiceForBase.idPractica ||
+                `${idPrograma}|${row.numero_periodo}|${row.nombre_asignatura}|${practiceForBase.nombrePractica}`,
+            )
+              .trim()
+              .toLowerCase();
+            const existingBase = savedBasePractices.get(baseKey);
+            if (existingBase) {
+              savedPracticeMeta.set(scenarioPractice.localId, existingBase);
+              return {
+                ...existingBase,
+                row,
+                practice: scenarioPractice,
+                values: null,
+              };
+            }
+            let sequence = 1;
+            let code =
+              scenarioPractice.idPractica ||
+              `PRAC-${periodLabel}-${String(sequence).padStart(2, "0")}`;
+            while (!scenarioPractice.id && usedPracticeCodes.has(code)) {
+              sequence += 1;
+              code = `PRAC-${periodLabel}-${String(sequence).padStart(2, "0")}`;
+            }
+            usedPracticeCodes.add(code);
+            const id = scenarioPractice.id || nextPracticeId++;
+            const meta = { id, idPractica: code };
+            savedPracticeMeta.set(scenarioPractice.localId, meta);
+            const item = {
               id,
-              code,
-              idPrograma,
-              periodLabel,
-              row.nombre_asignatura.trim(),
-              practice.nombrePractica || row.nombre_asignatura.trim(),
-              practice.competencias || "",
-              (practice.resultadosAprendizaje || [])
-                .map((item, index) => `${index + 1}-${item}`)
-                .filter((item) => item.slice(item.indexOf("-") + 1).trim())
-                .join("\n"),
-              Array.isArray(practice.resultadosAprendizaje)
-                ? practice.resultadosAprendizaje.length
-                : practice.numeroActividades || 0,
-              practice.evaluacion || "",
-              practice.id_escenario || "",
-              practice.nombre_escenario || "",
-              practice.numero_semanas || "",
-              practice.relacion || "",
-              practice.numero_estudiantes || "",
-              practice.grupo || "",
-              practice.estudiantes_beneficiados || "",
-              ...calculatePracticeDerivedValues(practice),
-            ],
-          };
+              idPractica: code,
+              row,
+              practice: scenarioPractice,
+              values: [
+                id, // A: id
+                code, // B: ID Práctica
+                idPrograma, // C: ID_PROGRAMA
+                periodLabel, // D: PERÍODO ACADÉMICO
+                row.nombre_asignatura.trim(), // E: NOMBRE DE LA ASIGNATURA
+                scenarioPractice.nombrePractica || row.nombre_asignatura.trim(), // F: NOMBRE DE LA PRÁCTICA
+                scenarioPractice.competencias || "", // G: Competencias
+                (scenarioPractice.resultadosAprendizaje || []) // H: Resultados de Aprendizaje (RA)
+                  .map((item, index) => `${index + 1}-${item}`)
+                  .filter((item) => item.slice(item.indexOf("-") + 1).trim())
+                  .join("\n"),
+                Array.isArray(scenarioPractice.resultadosAprendizaje) // I: Número actividades para RA
+                  ? scenarioPractice.resultadosAprendizaje.length
+                  : scenarioPractice.numeroActividades || 0,
+                scenarioPractice.evaluacion || "", // J: Evaluacion
+              ],
+            };
+            savedBasePractices.set(baseKey, meta);
+            return item;
+          });
         }),
       );
-      const newPractices = practicesToSave.filter((item) => !item.practice.id);
-      const existingPractices = practicesToSave.filter(
+      const uniquePracticeItems = practicesToSave.filter((item) => item.values);
+      const newPractices = uniquePracticeItems.filter(
+        (item) => !item.practice.id,
+      );
+      const existingPractices = uniquePracticeItems.filter(
         (item) => item.practice.id,
       );
       if (newPractices.length) {
@@ -1055,6 +1819,84 @@ export default function ModalAsignaturas({
         if (practiceResponses.some((item) => !item?.status))
           throw new Error("practice-update");
       }
+
+      // Persistir la relación práctica–escenario y su grupo. La hoja
+      // PRACTICAS conserva únicamente la definición general de la práctica;
+      // los datos específicos del escenario viven en estas hojas normalizadas.
+      const scenarioGroups = new Map();
+      practicesToSave
+        .filter((item) => String(item.practice.id_escenario || "").trim())
+        .forEach((item) => {
+          const scenarioId = `${item.id}-ESC-${item.practice.id_escenario}`;
+          const current = scenarioGroups.get(scenarioId) || [];
+          scenarioGroups.set(scenarioId, [...current, item]);
+        });
+      const scenarioRows = [...scenarioGroups.entries()].map(
+        ([scenarioId, items]) => {
+          const first = items[0];
+          const derived = calculateScenarioDerivedValues(
+            items.map((item) => item.practice),
+          );
+          return [
+            scenarioId,
+            first.idPractica,
+            idPrograma,
+            periodNumber(first.row.numero_periodo),
+            first.row.id || "",
+            first.practice.id_escenario || "",
+            first.practice.nombre_escenario || "",
+            ...derived,
+          ];
+        },
+      );
+      const groupRows = [...scenarioGroups.values()]
+        .flatMap((items) => items)
+        .map((item) => {
+          const scenarioId = `${item.id}-ESC-${item.practice.id_escenario}`;
+          const group = item.practice.grupo || "1";
+          const groupId = `${scenarioId}-GRUPO-${group}`;
+          return [
+            groupId,
+            scenarioId,
+            item.idPractica,
+            idPrograma,
+            periodNumber(item.row.numero_periodo),
+            groupId,
+            group,
+            item.practice.numero_estudiantes || "",
+            item.practice.relacion || "",
+            item.practice.estudiantes_beneficiados ||
+              item.practice.numero_estudiantes ||
+              "",
+            item.practice.numero_semanas || "",
+            item.practice.semana_inicio || "",
+            item.practice.semana_fin || "",
+          ];
+        });
+      const upsertRows = async (sheetName, rowsToSave) => {
+        for (const rowToSave of rowsToSave) {
+          let updated = null;
+          try {
+            updated = await fetchPostGeneral({
+              dataSend: { updateData: rowToSave, id: rowToSave[0] },
+              sheetName,
+              urlEndPoint: "https://siac-server.vercel.app/updatePractice",
+            });
+          } catch {
+            // El registro puede ser nuevo. En ese caso el endpoint de update
+            // responde 404 y se debe continuar con la inserción.
+          }
+          if (updated?.status) continue;
+          const inserted = await fetchPostGeneral({
+            dataSend: { insertData: [rowToSave] },
+            sheetName,
+            urlEndPoint: "https://siac-server.vercel.app/sendDocServ",
+          });
+          if (!inserted?.status) throw new Error(`${sheetName}-save`);
+        }
+      };
+      await upsertRows("PRACTICA_ESCENARIO", scenarioRows);
+      await upsertRows("PRACTICA_ESCENARIO_GRUPO", groupRows);
       const updatedRows = rows.map((row) => ({
         ...row,
         id: row.id || newRowIds.get(row.localId) || row.id,
@@ -1079,8 +1921,13 @@ export default function ModalAsignaturas({
       }
       onSaved?.(updatedRows);
       if (!embedded) onClose?.();
-    } catch {
-      setError("No se pudieron guardar las asignaturas.");
+    } catch (error) {
+      console.error("Error guardando asignaturas, escenarios o grupos:", error);
+      setError(
+        error?.message
+          ? `No se pudieron guardar las asignaturas: ${error.message}`
+          : "No se pudieron guardar las asignaturas.",
+      );
     } finally {
       setSaving(false);
     }
@@ -1243,6 +2090,7 @@ export default function ModalAsignaturas({
                           <TextField
                             fullWidth
                             size="small"
+                            id={`subject-field-${row.localId}`}
                             label="Nombre de la asignatura"
                             required
                             value={row.nombre_asignatura || ""}
@@ -1303,8 +2151,7 @@ export default function ModalAsignaturas({
                                 Prácticas formativas (
                                 {(row.practicas || []).length})
                               </Typography>
-                              {
-                              /** (() => {
+                              {/** (() => {
                                 const sumSemanas = (row.practicas || []).reduce(
                                   (acc, p) =>
                                     acc + (Number(p.numero_semanas) || 0),
@@ -1458,6 +2305,7 @@ export default function ModalAsignaturas({
                                         <TextField
                                           fullWidth
                                           size="small"
+                                          id={`practice-field-${practice.localId}-nombrePractica`}
                                           label="Nombre de la práctica formativa o rotación"
                                           required
                                           value={practice.nombrePractica || ""}
@@ -1498,12 +2346,332 @@ export default function ModalAsignaturas({
                                         </IconButton>
                                       </Stack>
 
-                                      {/* Sección: Escenario de Práctica, Semanas y Cupos */}
+                                      {practice.escenarios?.length > 0 && (
+                                        <Box sx={{ mb: 1.5 }}>
+                                          {practice.escenarios.map(
+                                            (scenario, scenarioIndex) => (
+                                              <Box
+                                                key={scenario.localId}
+                                                sx={{
+                                                  mb: 1.5,
+                                                  p: 1.5,
+                                                  border: "1px solid #90caf9",
+                                                  borderRadius: 1,
+                                                  backgroundColor: "#f8fbff",
+                                                }}
+                                              >
+                                                <Box
+                                                  sx={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent:
+                                                      "space-between",
+                                                    mb: 1,
+                                                  }}
+                                                >
+                                                  <Typography
+                                                    variant="subtitle2"
+                                                    sx={{
+                                                      color: "#1565c0",
+                                                      fontWeight: 700,
+                                                    }}
+                                                  >
+                                                    Escenario{" "}
+                                                    {scenarioIndex + 1}
+                                                  </Typography>
+                                                  <IconButton
+                                                    size="small"
+                                                    color="error"
+                                                    aria-label="Eliminar escenario"
+                                                    onClick={() =>
+                                                      removeScenario(
+                                                        row.localId,
+                                                        practice.localId,
+                                                        scenario.localId,
+                                                      )
+                                                    }
+                                                  >
+                                                    <DeleteIcon fontSize="small" />
+                                                  </IconButton>
+                                                </Box>
+                                                <FormControl
+                                                  fullWidth
+                                                  size="small"
+                                                  required
+                                                >
+                                                  <InputLabel
+                                                    id={`scenario-${scenario.localId}`}
+                                                  >
+                                                    Escenario de práctica
+                                                  </InputLabel>
+                                                  <Select
+                                                    labelId={`scenario-${scenario.localId}`}
+                                                    label="Escenario de práctica"
+                                                    value={
+                                                      scenario.id_escenario ||
+                                                      ""
+                                                    }
+                                                    onChange={(event) => {
+                                                      const selectedId =
+                                                        event.target.value;
+                                                      const selected = (
+                                                        escenarios || []
+                                                      ).find(
+                                                        (item) =>
+                                                          String(item.id) ===
+                                                          String(selectedId),
+                                                      );
+                                                      updateScenario(
+                                                        row.localId,
+                                                        practice.localId,
+                                                        scenario.localId,
+                                                        "id_escenario",
+                                                        selectedId,
+                                                      );
+                                                      updateScenario(
+                                                        row.localId,
+                                                        practice.localId,
+                                                        scenario.localId,
+                                                        "nombre_escenario",
+                                                        selected?.nombre ||
+                                                          selected?.institucion ||
+                                                          "",
+                                                      );
+                                                    }}
+                                                  >
+                                                    <MenuItem value="">
+                                                      <em>
+                                                        -- Seleccionar escenario
+                                                        --
+                                                      </em>
+                                                    </MenuItem>
+                                                    {(escenarios || []).map(
+                                                      (item) => (
+                                                        <MenuItem
+                                                          key={item.id}
+                                                          value={item.id}
+                                                        >
+                                                          {item.nombre ||
+                                                            item.institucion ||
+                                                            `Escenario ${item.id}`}
+                                                        </MenuItem>
+                                                      ),
+                                                    )}
+                                                  </Select>
+                                                </FormControl>
+                                                <Box
+                                                  sx={{
+                                                    mt: 1.5,
+                                                    display: "flex",
+                                                    flexDirection: "column",
+                                                    gap: 1,
+                                                  }}
+                                                >
+                                                  {(scenario.grupos || []).map(
+                                                    (group, groupIndex) => (
+                                                      <Box
+                                                        key={group.localId}
+                                                        sx={{
+                                                          display: "grid",
+                                                          gridTemplateColumns:
+                                                            "70px repeat(5, minmax(100px, 1fr)) 40px",
+                                                          gap: 1,
+                                                          alignItems: "center",
+                                                        }}
+                                                      >
+                                                        <Typography
+                                                          variant="body2"
+                                                          sx={{
+                                                            fontWeight: 700,
+                                                          }}
+                                                        >
+                                                          Grupo {group.grupo || groupIndex + 1}
+                                                        </Typography>
+                                                        <TextField
+                                                          size="small"
+                                                          type="number"
+                                                          label="Semana inicio"
+                                                          value={
+                                                            group.semana_inicio ||
+                                                            ""
+                                                          }
+                                                          onChange={(event) =>
+                                                            updateGroup(
+                                                              row.localId,
+                                                              practice.localId,
+                                                              scenario.localId,
+                                                              group.localId,
+                                                              "semana_inicio",
+                                                              event.target
+                                                                .value,
+                                                            )
+                                                          }
+                                                          inputProps={{
+                                                            min: 1,
+                                                          }}
+                                                        />
+                                                        <TextField
+                                                          size="small"
+                                                          type="number"
+                                                          label="Semana fin"
+                                                          value={
+                                                            group.semana_fin ||
+                                                            ""
+                                                          }
+                                                          onChange={(event) =>
+                                                            updateGroup(
+                                                              row.localId,
+                                                              practice.localId,
+                                                              scenario.localId,
+                                                              group.localId,
+                                                              "semana_fin",
+                                                              event.target
+                                                                .value,
+                                                            )
+                                                          }
+                                                          inputProps={{
+                                                            min: 1,
+                                                          }}
+                                                        />
+                                                        <TextField
+                                                          size="small"
+                                                          type="number"
+                                                          label="N° estudiantes"
+                                                          value={
+                                                            group.numero_estudiantes ||
+                                                            ""
+                                                          }
+                                                          onChange={(event) =>
+                                                            updateGroup(
+                                                              row.localId,
+                                                              practice.localId,
+                                                              scenario.localId,
+                                                              group.localId,
+                                                              "numero_estudiantes",
+                                                              event.target
+                                                                .value,
+                                                            )
+                                                          }
+                                                          inputProps={{
+                                                            min: 0,
+                                                          }}
+                                                        />
+                                                        <FormControl size="small">
+                                                          <InputLabel>
+                                                            Relación
+                                                          </InputLabel>
+                                                          <Select
+                                                            label="Relación"
+                                                            value={
+                                                              group.relacion ||
+                                                              ""
+                                                            }
+                                                            onChange={(event) =>
+                                                              updateGroup(
+                                                                row.localId,
+                                                                practice.localId,
+                                                                scenario.localId,
+                                                                group.localId,
+                                                                "relacion",
+                                                                event.target
+                                                                  .value,
+                                                              )
+                                                            }
+                                                          >
+                                                            {[
+                                                              "1:1",
+                                                              "1:2",
+                                                              "1:3",
+                                                              "1:4",
+                                                              "1:5",
+                                                              "1:6",
+                                                              "1:8",
+                                                              "4:1",
+                                                            ].map((value) => (
+                                                              <MenuItem
+                                                                key={value}
+                                                                value={value}
+                                                              >
+                                                                {value}
+                                                              </MenuItem>
+                                                            ))}
+                                                          </Select>
+                                                        </FormControl>
+                                                        <TextField
+                                                          size="small"
+                                                          label="Beneficiarios"
+                                                          value={
+                                                            group.numero_estudiantes ||
+                                                            ""
+                                                          }
+                                                          InputProps={{
+                                                            readOnly: true,
+                                                          }}
+                                                        />
+                                                        <IconButton
+                                                          size="small"
+                                                          color="error"
+                                                          aria-label="Eliminar grupo"
+                                                          onClick={() =>
+                                                            removeGroup(
+                                                              row.localId,
+                                                              practice.localId,
+                                                              scenario.localId,
+                                                              group.localId,
+                                                            )
+                                                          }
+                                                        >
+                                                          <DeleteIcon fontSize="small" />
+                                                        </IconButton>
+                                                      </Box>
+                                                    ),
+                                                  )}
+                                                  <Box
+                                                    sx={{
+                                                      display: "flex",
+                                                      gap: 1,
+                                                    }}
+                                                  >
+                                                    <Button
+                                                      size="small"
+                                                      variant="outlined"
+                                                      onClick={() =>
+                                                        addGroupToScenario(
+                                                          row,
+                                                          practice,
+                                                          scenario.localId,
+                                                        )
+                                                      }
+                                                    >
+                                                      Añadir grupo
+                                                    </Button>
+                                                    <Button
+                                                      size="small"
+                                                      variant="outlined"
+                                                      onClick={() =>
+                                                        addScenarioToPractice(
+                                                          row,
+                                                          practice,
+                                                        )
+                                                      }
+                                                    >
+                                                      Añadir escenario
+                                                    </Button>
+                                                  </Box>
+                                                </Box>
+                                              </Box>
+                                            ),
+                                          )}
+                                        </Box>
+                                      )}
+
+                                      {/* Sección heredada para registros antiguos sin modelo anidado */}
                                       <Box
                                         sx={{
+                                          display: "none",
                                           mb: 1.5,
                                           p: 1.5,
-                                          backgroundColor: "#fff1f2",
+                                          backgroundColor: "transparent",
                                           borderRadius: 1,
                                           border: "2px solid #e57373",
                                         }}
@@ -1520,6 +2688,40 @@ export default function ModalAsignaturas({
                                           Escenario de Práctica y Cupos /
                                           Beneficiarios
                                         </Typography>
+                                        {!practice.escenarios?.length && (
+                                          <Box
+                                            sx={{
+                                              display: "flex",
+                                              gap: 1,
+                                              mb: 1.5,
+                                            }}
+                                          >
+                                            <Button
+                                              size="small"
+                                              variant="outlined"
+                                              onClick={() =>
+                                                initializeScenarios(
+                                                  row,
+                                                  practice,
+                                                )
+                                              }
+                                            >
+                                              Añadir escenario
+                                            </Button>
+                                            <Button
+                                              size="small"
+                                              variant="outlined"
+                                              onClick={() =>
+                                                initializeScenarioAndGroup(
+                                                  row,
+                                                  practice,
+                                                )
+                                              }
+                                            >
+                                              Añadir grupo
+                                            </Button>
+                                          </Box>
+                                        )}
                                         <Stack
                                           direction={{
                                             xs: "column",
@@ -1540,6 +2742,7 @@ export default function ModalAsignaturas({
                                               Escenario de práctica
                                             </InputLabel>
                                             <Select
+                                              id={`practice-field-${practice.localId}-id_escenario`}
                                               labelId={`escenario-label-${practice.localId}`}
                                               label="Escenario de práctica"
                                               value={
@@ -1595,6 +2798,7 @@ export default function ModalAsignaturas({
                                           <TextField
                                             size="small"
                                             type="number"
+                                            id={`practice-field-${practice.localId}-numero_semanas`}
                                             label="Semanas práctica"
                                             required
                                             value={
@@ -1614,9 +2818,11 @@ export default function ModalAsignaturas({
 
                                           <TextField
                                             size="small"
+                                            type="number"
+                                            id={`practice-field-${practice.localId}-grupo`}
                                             label="Grupo"
                                             required
-                                            placeholder="Ej: G1, A"
+                                            placeholder="Ej: 1"
                                             value={practice.grupo || ""}
                                             onChange={(event) =>
                                               updatePractice(
@@ -1626,12 +2832,14 @@ export default function ModalAsignaturas({
                                                 event.target.value,
                                               )
                                             }
+                                            inputProps={{ min: 1, step: 1 }}
                                             sx={{ width: 100 }}
                                           />
 
                                           <TextField
                                             size="small"
                                             type="number"
+                                            id={`practice-field-${practice.localId}-numero_estudiantes`}
                                             label="N° Estudiantes"
                                             required
                                             value={
@@ -1660,6 +2868,7 @@ export default function ModalAsignaturas({
                                               Relación
                                             </InputLabel>
                                             <Select
+                                              id={`practice-field-${practice.localId}-relacion`}
                                               labelId={`relacion-label-${practice.localId}`}
                                               label="Relación"
                                               value={practice.relacion || ""}
@@ -1673,7 +2882,9 @@ export default function ModalAsignaturas({
                                               }
                                             >
                                               <MenuItem value="">
-                                                <em>-- Seleccionar relación --</em>
+                                                <em>
+                                                  -- Seleccionar relación --
+                                                </em>
                                               </MenuItem>
                                               {[
                                                 "1:1",
@@ -1695,6 +2906,7 @@ export default function ModalAsignaturas({
                                           <TextField
                                             size="small"
                                             type="number"
+                                            id={`practice-field-${practice.localId}-estudiantes_beneficiados`}
                                             label="Est. Beneficiados"
                                             required
                                             value={
@@ -1720,6 +2932,7 @@ export default function ModalAsignaturas({
                                         multiline
                                         minRows={2}
                                         size="small"
+                                        id={`practice-field-${practice.localId}-competencias`}
                                         label="Competencias"
                                         required
                                         value={practice.competencias || ""}
@@ -1751,6 +2964,7 @@ export default function ModalAsignaturas({
                                           <TextField
                                             fullWidth
                                             size="small"
+                                            id={`practice-field-${practice.localId}-resultado-${resultIndex}`}
                                             label={`RA ${resultIndex + 1}`}
                                             required
                                             value={result}
@@ -1807,6 +3021,7 @@ export default function ModalAsignaturas({
                                         multiline
                                         minRows={2}
                                         size="small"
+                                        id={`practice-field-${practice.localId}-evaluacion`}
                                         label="Evaluación"
                                         required
                                         value={practice.evaluacion || ""}
@@ -1865,12 +3080,13 @@ export default function ModalAsignaturas({
           startIcon={<SaveIcon />}
           onClick={handleSave}
           disabled={saving || loading}
+          sx={{ textTransform: "none" }}
         >
           {saving
             ? "Guardando..."
             : esUltimoPeriodo
-              ? "Guardar y continuar a Esquemas"
-              : "Guardar y continuar con el siguiente periodo"}
+              ? "Continuar a Esquemas"
+              : "Continuar (siguiente periodo)"}
         </Button>
       </DialogActions>
     </Wrapper>

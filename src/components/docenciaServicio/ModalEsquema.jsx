@@ -25,21 +25,27 @@ const COLORS = [
   "#ef9a9a",
   "#fff59d",
 ];
-const clean = (value) => String(value || "")
-  .toLowerCase()
-  .normalize("NFD")
-  .replace(/[\u0300-\u036f]/g, "")
-  .replace(/[^a-z0-9]/g, "");
+const clean = (value) =>
+  String(value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/pratica/g, "practica");
 
-const normalizedKey = (key) => String(key || "")
-  .toLowerCase()
-  .normalize("NFD")
-  .replace(/[\u0300-\u036f]/g, "")
-  .replace(/[^a-z0-9]/g, "");
+const normalizedKey = (key) =>
+  String(key || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/pratica/g, "practica");
 
 const readColumn = (row, ...names) => {
   const wanted = names.map(normalizedKey);
-  const key = Object.keys(row || {}).find((item) => wanted.includes(normalizedKey(item)));
+  const key = Object.keys(row || {}).find((item) =>
+    wanted.includes(normalizedKey(item)),
+  );
   return key ? row[key] : "";
 };
 
@@ -48,7 +54,12 @@ const val = (o, ...names) => {
   for (const n of names) {
     const target = clean(n);
     const key = Object.keys(o).find((k) => clean(k) === target);
-    if (key && o[key] !== undefined && o[key] !== null && String(o[key]).trim() !== "") {
+    if (
+      key &&
+      o[key] !== undefined &&
+      o[key] !== null &&
+      String(o[key]).trim() !== ""
+    ) {
       return o[key];
     }
   }
@@ -56,7 +67,12 @@ const val = (o, ...names) => {
     const target = clean(n);
     if (target.length < 4) continue;
     const key = Object.keys(o).find((k) => clean(k).includes(target));
-    if (key && o[key] !== undefined && o[key] !== null && String(o[key]).trim() !== "") {
+    if (
+      key &&
+      o[key] !== undefined &&
+      o[key] !== null &&
+      String(o[key]).trim() !== ""
+    ) {
       return o[key];
     }
   }
@@ -129,8 +145,13 @@ const getPracticeWeeks = (row, defaultWeeks = 0) => {
   if (!row) return defaultWeeks;
   // Buscar explícitamente semanas de la asignatura o práctica (NUNCA semanas_periodo!)
   const direct =
-    readColumn(row, "numero_semanas", "numero semanas", "semanas_asignatura", "semanas_practica") ||
-    val(row, "numero_semanas", "semanas_asignatura", "semanas_practica");
+    readColumn(
+      row,
+      "numero_semanas",
+      "numero semanas",
+      "semanas_asignatura",
+      "semanas_practica",
+    ) || val(row, "numero_semanas", "semanas_asignatura", "semanas_practica");
   if (direct !== undefined && direct !== null && String(direct).trim() !== "") {
     const match = String(direct).match(/\d+/);
     if (match && Number(match[0]) > 0) return Number(match[0]);
@@ -164,10 +185,13 @@ const distributeWeeksToPractices = (practicesList, totalAsigWeeks) => {
   }
 
   const explicitSum = practicesList.reduce(
-    (acc, p) => acc + (Number(p.numero_semanas) > 0 ? Number(p.numero_semanas) : 0),
+    (acc, p) =>
+      acc + (Number(p.numero_semanas) > 0 ? Number(p.numero_semanas) : 0),
     0,
   );
-  const withoutWeeks = practicesList.filter((p) => !(Number(p.numero_semanas) > 0));
+  const withoutWeeks = practicesList.filter(
+    (p) => !(Number(p.numero_semanas) > 0),
+  );
 
   if (withoutWeeks.length === count) {
     const baseWeeks = Math.max(1, Math.floor(targetWeeks / count));
@@ -178,7 +202,10 @@ const distributeWeeksToPractices = (practicesList, totalAsigWeeks) => {
     }));
   } else if (withoutWeeks.length > 0) {
     const remainingWeeks = Math.max(0, targetWeeks - explicitSum);
-    const baseWeeks = Math.max(1, Math.floor(remainingWeeks / withoutWeeks.length));
+    const baseWeeks = Math.max(
+      1,
+      Math.floor(remainingWeeks / withoutWeeks.length),
+    );
     const remainder = remainingWeeks - baseWeeks * withoutWeeks.length;
     let withoutIdx = 0;
     return practicesList.map((p) => {
@@ -206,7 +233,10 @@ const getProgramId = (row) => {
   if (direct) return String(direct).trim();
   for (const key of Object.keys(row)) {
     const c = clean(key);
-    if (c === "idprograma" || (c.includes("programa") && c.includes("id") && !c.includes("asig"))) {
+    if (
+      c === "idprograma" ||
+      (c.includes("programa") && c.includes("id") && !c.includes("asig"))
+    ) {
       const v = String(row[key] || "").trim();
       if (v) return v;
     }
@@ -216,7 +246,13 @@ const getProgramId = (row) => {
 
 const getPracticeId = (row) => {
   if (!row) return "";
-  const direct = readColumn(row, "id_practica", "id práctica", "idPractica", "codigo_practica");
+  const direct = readColumn(
+    row,
+    "id_practica",
+    "id práctica",
+    "idPractica",
+    "codigo_practica",
+  );
   if (direct) return String(direct).trim();
   for (const key of Object.keys(row)) {
     const c = clean(key);
@@ -297,7 +333,7 @@ const parsePeriodoToNumber = (val) => {
 
 const periodNumber = (value) => {
   const parsed = parsePeriodoToNumber(value);
-  return parsed || (Number(value) || 0);
+  return parsed || Number(value) || 0;
 };
 
 const NUMBER_TO_ROMAN = Object.fromEntries(
@@ -331,7 +367,12 @@ const getPeriodRaw = (row) => {
       const v = String(row[key] || "").trim();
       if (v) return v;
     }
-    if (c === "periodo" || c === "period" || c === "numperiodo" || c === "nroperiodo") {
+    if (
+      c === "periodo" ||
+      c === "period" ||
+      c === "numperiodo" ||
+      c === "nroperiodo"
+    ) {
       const v = String(row[key] || "").trim();
       if (v) return v;
     }
@@ -398,7 +439,13 @@ export default function ModalEsquema({
       "",
   ).trim();
   const periodicidad = val(programa, "periodicidad", "periodicidad_admision");
-  const duracion = val(programa, "duracion_semestres", "duracion_programa", "duracion", "duración");
+  const duracion = val(
+    programa,
+    "duracion_semestres",
+    "duracion_programa",
+    "duracion",
+    "duración",
+  );
   const totalPeriodos = periodCount(periodicidad, duracion);
   const esAnual = isAnualProgram(periodicidad, duracion);
   const labelPrefix = esAnual ? "Año" : "Semestre";
@@ -454,7 +501,10 @@ export default function ModalEsquema({
     );
 
   const periodosTabs = React.useMemo(() => {
-    if (Array.isArray(periodosSeleccionados) && periodosSeleccionados.length > 0) {
+    if (
+      Array.isArray(periodosSeleccionados) &&
+      periodosSeleccionados.length > 0
+    ) {
       const selectedNums = Array.from(
         new Set(
           periodosSeleccionados
@@ -465,7 +515,9 @@ export default function ModalEsquema({
               }
               return n;
             })
-            .filter((n) => n && n >= 1 && (totalPeriodos ? n <= totalPeriodos : true)),
+            .filter(
+              (n) => n && n >= 1 && (totalPeriodos ? n <= totalPeriodos : true),
+            ),
         ),
       ).sort((a, b) => a - b);
       if (selectedNums.length > 0) return selectedNums;
@@ -481,12 +533,168 @@ export default function ModalEsquema({
       return cleanName;
     }
     if (idStr && Array.isArray(escenariosData)) {
-      const found = escenariosData.find((esc) => String(esc?.id ?? "").trim() === idStr);
+      const found = escenariosData.find(
+        (esc) => String(esc?.id ?? "").trim() === idStr,
+      );
       if (found) {
-        return String(found.nombre || found.institucion || found.nombre_escenario || "").trim();
+        return String(
+          found.nombre || found.institucion || found.nombre_escenario || "",
+        ).trim();
       }
     }
     return cleanName || "";
+  };
+
+  const groupFromRelationId = (relationId) => {
+    const match = String(relationId || "").trim().match(/(?:^|-)GRUPO-(\d+)$/i);
+    return match ? match[1] : "";
+  };
+
+  const extractRotationUnitsForSubject = (s, allPracticasRaw = []) => {
+    const asigId = s.id;
+    const asigNombre = s.nombre_asignatura;
+    const period = Number(s.numero_periodo) || 1;
+    const units = [];
+
+    // 1. Revisar si s.practicas tiene escenarios y grupos (del modelo nuevo en Paso 3)
+    const rawPractices = Array.isArray(s.practicas) ? s.practicas : [];
+    let foundFromSubjectObject = false;
+
+    rawPractices.forEach((p, pIdx) => {
+      const prId = getPracticeId(p) || p.id_practica || p.idPractica || p.id || `PRAC-${pIdx + 1}`;
+      const prNombre = getPracticeName(p) || p.nombrePractica || p.nombre_practica || asigNombre;
+
+      if (Array.isArray(p.escenarios) && p.escenarios.length > 0) {
+        foundFromSubjectObject = true;
+        p.escenarios.forEach((esc) => {
+          const escId = esc.id_escenario || esc.id || "";
+          const escNombre = resolveScenarioName(esc.nombre_escenario || esc.nombre, escId);
+          const grupos = Array.isArray(esc.grupos) && esc.grupos.length > 0 ? esc.grupos : [{ grupo: "1", semana_inicio: 1, semana_fin: Number(s.numero_semanas) || semanas, numero_semanas: Number(s.numero_semanas) || semanas }];
+          grupos.forEach((grp, gIdx) => {
+            const gNum = String(grp.grupo || gIdx + 1);
+            const startW = Number(grp.semana_inicio) || 1;
+            const endW = Number(grp.semana_fin) || (startW + (Number(grp.numero_semanas) || Number(s.numero_semanas) || semanas) - 1);
+            const weeksCount = Number(grp.numero_semanas) || Math.max(1, endW - startW + 1);
+            const relationId = esc.id_practica_escenario || `${prId}-ESC-${escId}`;
+            const groupId = grp.id_practica_escenario_grupo || `${relationId}-GRUPO-${gNum}`;
+            const itemKey = `${asigId}-${prId}-${escId}-${gNum}`;
+
+            units.push({
+              id_item: itemKey,
+              id_asignatura: asigId,
+              nombre_asignatura: asigNombre,
+              numero_periodo: period,
+              id_practica: prId,
+              nombre_practica: prNombre,
+              id_escenario: escId,
+              nombre_escenario: escNombre,
+              id_practica_escenario: relationId,
+              id_practica_escenario_grupo: groupId,
+              grupo: gNum,
+              semana_inicio: startW,
+              semana_fin: endW,
+              numero_semanas: weeksCount,
+              numero_estudiantes: grp.numero_estudiantes || "",
+              relacion: grp.relacion || "",
+            });
+          });
+        });
+      }
+    });
+
+    if (foundFromSubjectObject && units.length > 0) {
+      return units;
+    }
+
+    // 2. Si no venían dentro del objeto, buscar en allPracticasRaw (de PRACTICA_ESCENARIO y PRACTICA_ESCENARIO_GRUPO)
+    const matchingPracticasRaw = allPracticasRaw.filter((pr) => {
+      let prPer = periodNumber(getPeriodRaw(pr));
+      if (esAnual && totalPeriodos > 0 && prPer > totalPeriodos) {
+        prPer = Math.ceil(prPer / 2);
+      }
+      const prAsigName = getSubjectName(pr).toLowerCase();
+      const sAsigName = String(asigNombre).trim().toLowerCase();
+      return prAsigName === sAsigName && (!prPer || !period || prPer === period);
+    });
+
+    if (matchingPracticasRaw.length > 0) {
+      matchingPracticasRaw.forEach((pr, prIdx) => {
+        const prId = getPracticeId(pr) || pr.id_practica || pr.id || `PRAC-${prIdx + 1}`;
+        const prNombre = getPracticeName(pr) || pr.nombre_practica || asigNombre;
+        const escId = getScenarioId(pr) || pr.id_escenario || "";
+        const escNombre = resolveScenarioName(getScenarioName(pr) || pr.nombre_escenario, escId);
+        const relationGroupId =
+          val(pr, "id_practica_escenario_grupo") ||
+          pr.id_practica_escenario_grupo ||
+          "";
+        const gNum = String(
+          groupFromRelationId(relationGroupId) || pr.grupo || prIdx + 1,
+        );
+        const startW = Number(pr.semana_inicio) || 1;
+        const endW = Number(pr.semana_fin) || (startW + (Number(pr.numero_semanas) || Number(s.numero_semanas) || semanas) - 1);
+        const weeksCount = Number(pr.numero_semanas) || Math.max(1, endW - startW + 1);
+        const relationId = pr.id_practica_escenario || `${prId}-ESC-${escId}`;
+        const groupId = relationGroupId || `${relationId}-GRUPO-${gNum}`;
+        const itemKey = `${asigId}-${prId}-${escId}-${gNum}`;
+
+        units.push({
+          id_item: itemKey,
+          id_asignatura: asigId,
+          nombre_asignatura: asigNombre,
+          numero_periodo: period,
+          id_practica: prId,
+          nombre_practica: prNombre,
+          id_escenario: escId,
+          nombre_escenario: escNombre,
+          id_practica_escenario: relationId,
+          id_practica_escenario_grupo: groupId,
+          grupo: gNum,
+          semana_inicio: startW,
+          semana_fin: endW,
+          numero_semanas: weeksCount,
+          numero_estudiantes: pr.numero_estudiantes || "",
+          relacion: pr.relacion || "",
+        });
+      });
+      return units;
+    }
+
+    // 3. Fallback: Crear 1 unidad por cada práctica plana o la asignatura
+    if (rawPractices.length > 0) {
+      return rawPractices.map((p, idx) => ({
+        id_item: `${asigId}-${p.id || p.id_practica || idx + 1}`,
+        id_asignatura: asigId,
+        nombre_asignatura: asigNombre,
+        numero_periodo: period,
+        id_practica: getPracticeId(p) || p.id || p.id_practica || `PRAC-${idx + 1}`,
+        nombre_practica: getPracticeName(p) || p.nombrePractica || p.nombre_practica || asigNombre,
+        id_escenario: p.id_escenario || "",
+        nombre_escenario: resolveScenarioName(p.nombre_escenario, p.id_escenario),
+        id_practica_escenario: "",
+        id_practica_escenario_grupo: "",
+        grupo: "1",
+        semana_inicio: 1,
+        semana_fin: Number(s.numero_semanas) || semanas,
+        numero_semanas: Number(s.numero_semanas) || semanas,
+      }));
+    }
+
+    return [{
+      id_item: asigId,
+      id_asignatura: asigId,
+      nombre_asignatura: asigNombre,
+      numero_periodo: period,
+      id_practica: "",
+      nombre_practica: "",
+      id_escenario: "",
+      nombre_escenario: "",
+      id_practica_escenario: "",
+      id_practica_escenario_grupo: "",
+      grupo: "1",
+      semana_inicio: 1,
+      semana_fin: Number(s.numero_semanas) || semanas,
+      numero_semanas: Number(s.numero_semanas) || semanas,
+    }];
   };
 
   const getSubjectIndex = (id) =>
@@ -517,10 +725,16 @@ export default function ModalEsquema({
     if (!block) return "transparent";
     const sPractices = subject?.practicas || [];
     if (sPractices.length > 1) {
-      const bPrId = String(block.id_practica || "").trim().toLowerCase();
-      const bPrName = String(block.nombre_practica || "").trim().toLowerCase();
+      const bPrId = String(block.id_practica || "")
+        .trim()
+        .toLowerCase();
+      const bPrName = String(block.nombre_practica || "")
+        .trim()
+        .toLowerCase();
       const prIdx = sPractices.findIndex((pr, idx) => {
-        const prId = String(pr.id_practica || pr.idPractica || pr.id || `PRAC-${idx + 1}`)
+        const prId = String(
+          pr.id_practica || pr.idPractica || pr.id || `PRAC-${idx + 1}`,
+        )
           .trim()
           .toLowerCase();
         if (bPrId && prId && bPrId === prId) return true;
@@ -539,17 +753,28 @@ export default function ModalEsquema({
   const matchesProgram = (row) => {
     if (!row) return false;
     const rowId = String(
-      readColumn(row, "id_programa", "ID_PROGRAMA", "id programa") || getProgramId(row) || "",
-    ).trim().toLowerCase();
+      readColumn(row, "id_programa", "ID_PROGRAMA", "id programa") ||
+        getProgramId(row) ||
+        "",
+    )
+      .trim()
+      .toLowerCase();
     const targetId = idPrograma.trim().toLowerCase();
     if (rowId && targetId && rowId === targetId) return true;
     const progNom = String(
-      readColumn(programa, "programa academico", "nombre_programa", "programa") ||
+      readColumn(
+        programa,
+        "programa academico",
+        "nombre_programa",
+        "programa",
+      ) ||
         val(programa, "programa academico", "nombre_programa", "programa") ||
         programa?.["programa académico"] ||
         programa?.nombre_programa ||
         "",
-    ).trim().toLowerCase();
+    )
+      .trim()
+      .toLowerCase();
     if (progNom) {
       const rowNom = String(
         readColumn(row, "programa academico", "nombre_programa", "programa") ||
@@ -557,7 +782,9 @@ export default function ModalEsquema({
           row?.["programa académico"] ||
           row?.nombre_programa ||
           "",
-      ).trim().toLowerCase();
+      )
+        .trim()
+        .toLowerCase();
       if (rowNom && rowNom === progNom) return true;
     }
     return false;
@@ -585,72 +812,178 @@ export default function ModalEsquema({
     };
 
     Promise.all([
-      fetchPostGeneral({ dataSend: {}, sheetName: "ASIGNATURAS", urlEndPoint: `${URL}/docServ` }).catch(() => ({ data: [] })),
-      fetchPostGeneral({ dataSend: {}, sheetName: "ESQUEMAS", urlEndPoint: `${URL}/docServ` }).catch(() => ({ data: [] })),
-      fetchPostGeneral({ dataSend: {}, sheetName: "PRACTICAS", urlEndPoint: `${URL}/docServ` }).catch(() => ({ data: practicasData || [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "ASIGNATURAS",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "ESQUEMAS",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "PRACTICAS",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ data: practicasData || [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "PRACTICA_ESCENARIO",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "PRACTICA_ESCENARIO_GRUPO",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ data: [] })),
     ])
-      .then(([a, e, p]) => {
+      .then(([a, e, p, pe, pg]) => {
         if (!active) return;
-        const practicasRaw = (p.data || []).filter(matchesProgram);
+        const practiceRows = (p.data || []).filter(matchesProgram);
+        const scenarioRows = (pe.data || []).filter(matchesProgram);
+        const groupRows = (pg.data || []).filter(matchesProgram);
+        const practicasRaw = scenarioRows.length
+          ? scenarioRows.flatMap((scenario) => {
+              const base = {
+                ...(practiceRows.find(
+                  (practice) =>
+                    String(getPracticeId(practice)).trim() ===
+                    String(getPracticeId(scenario)).trim(),
+                ) || {}),
+                ...scenario,
+              };
+              const scenarioRel = String(
+                readColumn(
+                  scenario,
+                  "id_practica_escenario",
+                  "id_pratica_escenario",
+                ),
+              )
+                .trim()
+                .toLowerCase();
+              const scenarioPrac = String(
+                getPracticeId(scenario) || scenario.id_practica || "",
+              )
+                .trim()
+                .toLowerCase();
+              const scenarioEsc = String(
+                getScenarioId(scenario) || scenario.id_escenario || "",
+              )
+                .trim()
+                .toLowerCase();
+              const groups = groupRows.filter((group) => {
+                const gRel = String(
+                  readColumn(
+                    group,
+                    "id_practica_escenario",
+                    "id_pratica_escenario",
+                  ),
+                )
+                  .trim()
+                  .toLowerCase();
+                const gId = String(
+                  readColumn(group, "id_practica_escenario_grupo"),
+                )
+                  .trim()
+                  .toLowerCase();
+                const gPrac = String(
+                  getPracticeId(group) || group.id_practica || "",
+                )
+                  .trim()
+                  .toLowerCase();
+                const gEsc = String(
+                  getScenarioId(group) || group.id_escenario || "",
+                )
+                  .trim()
+                  .toLowerCase();
+                return (
+                  (scenarioRel && gRel === scenarioRel) ||
+                  (scenarioRel && gId.startsWith(`${scenarioRel}-`)) ||
+                  (scenarioPrac &&
+                    (gPrac === scenarioPrac || gId.startsWith(`${scenarioPrac}-`)) &&
+                    ((scenarioEsc && gEsc === scenarioEsc) ||
+                      (scenarioEsc && gId.includes(`-esc-${scenarioEsc}-`))))
+                );
+              });
+              const relId =
+                readColumn(
+                  scenario,
+                  "id_practica_escenario",
+                  "id_pratica_escenario",
+                ) ||
+                (scenarioPrac && scenarioEsc
+                  ? `${scenarioPrac}-ESC-${scenarioEsc}`
+                  : "");
+              return (groups.length ? groups : [null]).map((group) => {
+                const gId = group
+                  ? readColumn(group, "id_practica_escenario_grupo")
+                  : "";
+                const gNum = group
+                  ? readColumn(group, "grupo") || groupFromRelationId(gId) || "1"
+                  : "";
+                const sStart = group
+                  ? Number(readColumn(group, "semana_inicio"))
+                  : 0;
+                const sEnd = group
+                  ? Number(readColumn(group, "semana_fin"))
+                  : 0;
+                const sWeeks = group
+                  ? Number(readColumn(group, "numero_semanas")) ||
+                    (sEnd && sStart ? sEnd - sStart + 1 : 0) ||
+                    0
+                  : 0;
+                return {
+                  ...base,
+                  ...(group || {}),
+                  id_practica_escenario: relId,
+                  id_practica_escenario_grupo:
+                    gId || (relId && gNum ? `${relId}-GRUPO-${gNum}` : ""),
+                  grupo: gNum,
+                  semana_inicio: sStart,
+                  semana_fin: sEnd,
+                  numero_semanas: sWeeks,
+                };
+              });
+            })
+          : practiceRows;
         setPractices(practicasRaw);
 
-        const asignaturasRaw = (a.data || []).filter(matchesProgram).map((x) => {
-          const asigNombre =
-            getSubjectName(x) ||
-            readColumn(x, "nombre_asignatura", "nombre de la asignatura") ||
-            val(x, "nombre_asignatura") ||
-            x.nombre_asignatura;
-          const asigId =
-            readColumn(x, "id") ||
-            val(x, "id") ||
-            x.id ||
-            `asig-${Date.now()}-${Math.random()}`;
-          let numPer = periodNumber(getPeriodRaw(x));
-          if (esAnual && totalPeriodos > 0 && numPer > totalPeriodos) {
-            numPer = Math.ceil(numPer / 2);
-          }
-          const misPracticas = practicasRaw.filter((pr) => {
-            let prPer = periodNumber(getPeriodRaw(pr));
-            if (esAnual && totalPeriodos > 0 && prPer > totalPeriodos) {
-              prPer = Math.ceil(prPer / 2);
+        const asignaturasRaw = (a.data || [])
+          .filter(matchesProgram)
+          .map((x) => {
+            const asigNombre =
+              getSubjectName(x) ||
+              readColumn(x, "nombre_asignatura", "nombre de la asignatura") ||
+              val(x, "nombre_asignatura") ||
+              x.nombre_asignatura;
+            const asigId =
+              readColumn(x, "id") ||
+              val(x, "id") ||
+              x.id ||
+              `asig-${Date.now()}-${Math.random()}`;
+            let numPer = periodNumber(getPeriodRaw(x));
+            if (esAnual && totalPeriodos > 0 && numPer > totalPeriodos) {
+              numPer = Math.ceil(numPer / 2);
             }
-            return (
-              getSubjectName(pr).toLowerCase() === String(asigNombre).trim().toLowerCase() &&
-              (!prPer || !numPer || prPer === numPer)
-            );
-          });
-          const asigSemanas = getPracticeWeeks(x, semanas);
-          const sourcePracticas =
-            Array.isArray(x.practicas) && x.practicas.length > 0 ? x.practicas : misPracticas;
-          const mappedPractices = sourcePracticas.map((pr) => {
-            const prNombre = getPracticeName(pr) || asigNombre;
-            const prId = getPracticeId(pr) || readColumn(pr, "id_practica", "id") || val(pr, "id") || prNombre;
-            const escId = getScenarioId(pr);
-            const escName = resolveScenarioName(getScenarioName(pr), escId);
+            const asigSemanas = getPracticeWeeks(x, semanas);
             return {
-              id: readColumn(pr, "id") || val(pr, "id") || prId,
-              id_practica: prId,
-              nombre_practica: prNombre,
-              id_escenario: escId,
-              nombre_escenario: escName,
-              numero_semanas: getPracticeWeeks(pr, 0),
+              ...x,
+              id: asigId,
+              id_programa: idPrograma,
+              numero_periodo: numPer,
+              nombre_asignatura: asigNombre,
+              numero_semanas: asigSemanas,
+              practicas: Array.isArray(x.practicas) ? x.practicas : [],
             };
           });
-          const distributedPractices = distributeWeeksToPractices(mappedPractices, asigSemanas);
-          return {
-            ...x,
-            id: asigId,
-            id_programa: idPrograma,
-            numero_periodo: numPer,
-            nombre_asignatura: asigNombre,
-            numero_semanas: asigSemanas,
-            practicas: distributedPractices,
-          };
-        });
 
         // Complementar con asignaturas presentes en PRACTICAS si no están en ASIGNATURAS
         const existingKeys = new Set(
-          asignaturasRaw.map((s) => `${s.numero_periodo}___${String(s.nombre_asignatura).trim().toLowerCase()}`),
+          asignaturasRaw.map(
+            (s) =>
+              `${s.numero_periodo}___${String(s.nombre_asignatura).trim().toLowerCase()}`,
+          ),
         );
         practicasRaw.forEach((pr) => {
           const asigNombre = getSubjectName(pr);
@@ -663,40 +996,14 @@ export default function ModalEsquema({
           const key = `${pVal}___${asigNombre.trim().toLowerCase()}`;
           if (!existingKeys.has(key)) {
             existingKeys.add(key);
-            const misPracticas = practicasRaw.filter((pRow) => {
-              let pRowPer = periodNumber(getPeriodRaw(pRow));
-              if (esAnual && totalPeriodos > 0 && pRowPer > totalPeriodos) {
-                pRowPer = Math.ceil(pRowPer / 2);
-              }
-              return (
-                getSubjectName(pRow).trim().toLowerCase() === asigNombre.trim().toLowerCase() &&
-                (pRowPer || 1) === pVal
-              );
-            });
             const asigId = `asig-from-practicas-${asigNombre.replace(/\s+/g, "_")}-${pVal}`;
-            const asigSemanas = semanas;
-            const mappedPractices = misPracticas.map((pRow) => {
-              const prNombre = getPracticeName(pRow) || asigNombre;
-              const prId = getPracticeId(pRow) || readColumn(pRow, "id_practica", "id") || val(pRow, "id") || prNombre;
-              const escId = getScenarioId(pRow);
-              const escName = resolveScenarioName(getScenarioName(pRow), escId);
-              return {
-                id: readColumn(pRow, "id") || val(pRow, "id") || prId,
-                id_practica: prId,
-                nombre_practica: prNombre,
-                id_escenario: escId,
-                nombre_escenario: escName,
-                numero_semanas: getPracticeWeeks(pRow, 0),
-              };
-            });
-            const distributedPractices = distributeWeeksToPractices(mappedPractices, asigSemanas);
             asignaturasRaw.push({
               id: asigId,
               id_programa: idPrograma,
               numero_periodo: pVal,
               nombre_asignatura: asigNombre,
-              numero_semanas: asigSemanas,
-              practicas: distributedPractices,
+              numero_semanas: semanas,
+              practicas: [],
             });
           }
         });
@@ -706,78 +1013,89 @@ export default function ModalEsquema({
           const cfgProg = asignaturasData.filter(matchesProgram);
           if (cfgProg.length > 0) {
             const cfgKeys = new Set(
-              cfgProg.map((s) => `${s.numero_periodo}___${String(s.nombre_asignatura).trim().toLowerCase()}`),
+              cfgProg.map(
+                (s) =>
+                  `${s.numero_periodo}___${String(s.nombre_asignatura).trim().toLowerCase()}`,
+              ),
             );
             const remaining = mergedAsignaturas.filter(
-              (s) => !cfgKeys.has(`${s.numero_periodo}___${String(s.nombre_asignatura).trim().toLowerCase()}`),
-            );
-            mergedAsignaturas = [
-              ...cfgProg.map((s) => ({
-                ...s,
-                numero_semanas: Number(s.numero_semanas) || semanas,
-                practicas: distributeWeeksToPractices(
-                  (s.practicas || []).map((p, idx) => {
-                    const escId = getScenarioId(p) || p.id_escenario || "";
-                    const escName = resolveScenarioName(getScenarioName(p) || p.nombre_escenario, escId);
-                    return {
-                      ...p,
-                      id_practica: getPracticeId(p) || p.id_practica || p.idPractica || p.id || `PRAC-${idx + 1}`,
-                      nombre_practica: getPracticeName(p) || p.nombre_practica || p.nombrePractica || s.nombre_asignatura,
-                      id_escenario: escId,
-                      nombre_escenario: escName,
-                      numero_semanas: Number(p.numero_semanas) || 0,
-                    };
-                  }),
-                  Number(s.numero_semanas) || semanas,
+              (s) =>
+                !cfgKeys.has(
+                  `${s.numero_periodo}___${String(s.nombre_asignatura).trim().toLowerCase()}`,
                 ),
-              })),
-              ...remaining,
-            ];
+            );
+            mergedAsignaturas = [...cfgProg, ...remaining];
           }
         }
 
+        mergedAsignaturas = mergedAsignaturas.map((s) => {
+          const units = extractRotationUnitsForSubject(s, practicasRaw);
+          return {
+            ...s,
+            numero_semanas: Number(s.numero_semanas) || semanas,
+            practicas: units.map((u, uIdx) => ({
+              ...u,
+              color: getPracticeColor(s, uIdx, units.length),
+            })),
+          };
+        });
+
         setSubjects(mergedAsignaturas);
 
-        const loadedBlocks = (e.data || [])
-          .filter(matchesProgram)
-          .map((x) => {
-            let numPerB = periodNumber(getPeriodRaw(x));
-            if (esAnual && totalPeriodos > 0 && numPerB > totalPeriodos) {
-              numPerB = Math.ceil(numPerB / 2);
-            }
-            const asigId = val(x, "id_asignatura") || x.id_asignatura;
-            const asigNombre = getSubjectName(x) || val(x, "nombre_asignatura") || x.nombre_asignatura;
-            const prId = getPracticeId(x) || val(x, "id_practica") || "";
-            const prNombre = getPracticeName(x) || val(x, "nombre_practica") || "";
-            const escId = getScenarioId(x) || val(x, "id_escenario") || "";
-            const escNombre = getScenarioName(x) || val(x, "nombre_escenario") || "";
-            const itemKey = prId ? `${asigId}-${prId}` : asigId;
-            return {
-              ...x,
-              id: val(x, "id") || x.id,
-              id_item: itemKey,
-              id_programa: idPrograma,
-              numero_periodo: numPerB,
-              id_asignatura: asigId,
-              nombre_asignatura: asigNombre,
-              id_practica: prId,
-              nombre_practica: prNombre,
-              id_escenario: escId,
-              nombre_escenario: escNombre,
-              numero_semanas: Number(val(x, "numero_semanas") || x.numero_semanas) || 1,
-              numero_fila: Number(val(x, "numero_fila") || x.numero_fila) || 1,
-              semana_inicio: Number(val(x, "semana_inicio") || x.semana_inicio) || 1,
-              semana_fin: Number(val(x, "semana_fin") || x.semana_fin) || 1,
-              localId: val(x, "id") || x.id || `placed-${Date.now()}-${Math.random()}`,
-              isPlacedBlock: true,
-            };
-          });
+        const loadedBlocks = (e.data || []).filter(matchesProgram).map((x) => {
+          let numPerB = periodNumber(getPeriodRaw(x));
+          if (esAnual && totalPeriodos > 0 && numPerB > totalPeriodos) {
+            numPerB = Math.ceil(numPerB / 2);
+          }
+          const asigId = val(x, "id_asignatura") || x.id_asignatura;
+          const asigNombre =
+            getSubjectName(x) ||
+            val(x, "nombre_asignatura") ||
+            x.nombre_asignatura;
+          const prId = getPracticeId(x) || val(x, "id_practica") || "";
+          const prNombre =
+            getPracticeName(x) || val(x, "nombre_practica") || "";
+          const escId = getScenarioId(x) || val(x, "id_escenario") || "";
+          const escNombre =
+            getScenarioName(x) || val(x, "nombre_escenario") || "";
+          const peg = val(x, "id_practica_escenario_grupo") || x.id_practica_escenario_grupo || "";
+          const pe = val(x, "id_practica_escenario") || x.id_practica_escenario || "";
+          const grp = groupFromRelationId(peg) || val(x, "grupo") || x.grupo || "";
+          const itemKey = prId ? `${asigId}-${prId}-${escId}-${grp || "1"}` : asigId;
+          return {
+            ...x,
+            id: val(x, "id") || x.id,
+            id_item: itemKey,
+            id_programa: idPrograma,
+            numero_periodo: numPerB,
+            id_asignatura: asigId,
+            nombre_asignatura: asigNombre,
+            id_practica: prId,
+            nombre_practica: prNombre,
+            id_escenario: escId,
+            nombre_escenario: resolveScenarioName(escNombre, escId),
+            id_practica_escenario: pe,
+            id_practica_escenario_grupo: peg,
+            grupo: grp,
+            numero_semanas:
+              Number(val(x, "numero_semanas") || x.numero_semanas) || 1,
+            numero_fila: Number(val(x, "numero_fila") || x.numero_fila) || 1,
+            semana_inicio:
+              Number(val(x, "semana_inicio") || x.semana_inicio) || 1,
+            semana_fin: Number(val(x, "semana_fin") || x.semana_fin) || 1,
+            localId:
+              val(x, "id") || x.id || `placed-${Date.now()}-${Math.random()}`,
+            isPlacedBlock: true,
+          };
+        });
         const seenBlockKeys = new Set();
         const uniqueLoadedBlocks = loadedBlocks.filter((block) => {
           const key = [
             block.numero_periodo,
             block.id_asignatura,
             block.id_practica || block.nombre_practica,
+            block.id_escenario || "",
+            block.grupo || "",
             block.numero_fila,
             block.semana_inicio,
             block.semana_fin,
@@ -786,8 +1104,73 @@ export default function ModalEsquema({
           seenBlockKeys.add(key);
           return true;
         });
-        initialBlocksSnapshotRef.current = serializeEsquemaSnapshot(uniqueLoadedBlocks);
-        setBlocks(uniqueLoadedBlocks);
+
+        // AUTO-UBICACIÓN (Opción 1): si hay unidades que no están en ESQUEMAS, pre-ubicarlas
+        const allBlocks = [...uniqueLoadedBlocks];
+        mergedAsignaturas.forEach((subject) => {
+          const units = subject.practicas || [];
+          units.forEach((unit) => {
+            const isAlreadyPlaced = allBlocks.some((b) => isSamePlacedItem(b, unit));
+            if (!isAlreadyPlaced) {
+              const period = Number(unit.numero_periodo) || 1;
+              const duration = Number(unit.numero_semanas) || 1;
+              const startW = Number(unit.semana_inicio) >= 1 ? Number(unit.semana_inicio) : 1;
+              const endW = Number(unit.semana_fin) >= startW ? Number(unit.semana_fin) : Math.min(semanas, startW + duration - 1);
+              const actualDuration = Math.max(1, endW - startW + 1);
+
+              const subjectBlocksInPeriod = allBlocks.filter(
+                (b) => isSubjectMatch(b, subject) && Number(b.numero_periodo) === period,
+              );
+              let lineToUse = 1;
+              while (
+                subjectBlocksInPeriod.some(
+                  (b) =>
+                    Number(b.numero_fila || 1) === lineToUse &&
+                    Number(b.semana_inicio) <= endW &&
+                    Number(b.semana_fin) >= startW,
+                )
+              ) {
+                lineToUse++;
+              }
+
+              const itemKey = unit.id_item || `${subject.id}-${unit.id_practica}-${unit.id_escenario}-${unit.grupo || "1"}`;
+              allBlocks.push({
+                ...unit,
+                id: "",
+                isPlacedBlock: true,
+                id_item: itemKey,
+                localId: `autoplaced-${itemKey}-${period}-${lineToUse}-${startW}-${Date.now()}-${Math.random()}`,
+                id_programa: idPrograma,
+                id_asignatura: subject.id,
+                id_practica: unit.id_practica || "",
+                nombre_practica: unit.nombre_practica || subject.nombre_asignatura,
+                id_escenario: unit.id_escenario || "",
+                nombre_escenario: unit.nombre_escenario || "",
+                id_practica_escenario: unit.id_practica_escenario || "",
+                id_practica_escenario_grupo: unit.id_practica_escenario_grupo || "",
+                grupo: unit.grupo || "",
+                periodicidad,
+                total_periodos: totalPeriodos,
+                numero_periodo: period,
+                semanas_periodo: semanas,
+                nombre_asignatura: subject.nombre_asignatura,
+                numero_semanas: actualDuration,
+                numero_fila: lineToUse,
+                semana_inicio: startW,
+                semana_fin: endW,
+                orden_fila: lineToUse,
+                color: unit.color || getBlockColor(unit, subject),
+              });
+            }
+          });
+        });
+
+        // El snapshot inicial solo incluye bloques ya persistidos en la BD
+        // (con id). Los auto-ubicados en memoria (id:"") siempre generarán
+        // una diferencia al guardar, forzando el insert correcto.
+        initialBlocksSnapshotRef.current =
+          serializeEsquemaSnapshot(allBlocks.filter((b) => b.id));
+        setBlocks(allBlocks);
       })
       .catch(() => active && setError("No se pudieron cargar los datos."))
       .finally(() => active && setLoading(false));
@@ -808,22 +1191,38 @@ export default function ModalEsquema({
         (b) =>
           b !== blockToRemove &&
           b.localId !== blockToRemove.localId &&
-          !(b.id && blockToRemove.id && String(b.id) === String(blockToRemove.id)),
+          !(
+            b.id &&
+            blockToRemove.id &&
+            String(b.id) === String(blockToRemove.id)
+          ),
       ),
     );
   };
 
   const isSubjectMatch = (block, subject) => {
     if (!block || !subject) return false;
-    if (block.id_asignatura && subject.id && String(block.id_asignatura) === String(subject.id)) return true;
-    const bName = String(block.nombre_asignatura || "").trim().toLowerCase();
-    const sName = String(subject.nombre_asignatura || "").trim().toLowerCase();
+    if (
+      block.id_asignatura &&
+      subject.id &&
+      String(block.id_asignatura) === String(subject.id)
+    )
+      return true;
+    const bName = String(block.nombre_asignatura || "")
+      .trim()
+      .toLowerCase();
+    const sName = String(subject.nombre_asignatura || "")
+      .trim()
+      .toLowerCase();
     return Boolean(bName && sName && bName === sName);
   };
 
   const getSubjectLines = (s, period) => {
     const sBlocks = blocksFor(period).filter((b) => isSubjectMatch(b, s));
-    const maxFila = sBlocks.reduce((max, b) => Math.max(max, Number(b.numero_fila) || 1), 1);
+    const maxFila = sBlocks.reduce(
+      (max, b) => Math.max(max, Number(b.numero_fila) || 1),
+      1,
+    );
     const userExtra = extraLinesBySubject[s.id] || 0;
     const totalLines = Math.max(maxFila, 1 + userExtra);
     return Array.from({ length: totalLines }, (_, i) => i + 1);
@@ -838,14 +1237,29 @@ export default function ModalEsquema({
 
   const isSamePlacedItem = (a, b) => {
     if (!a || !b) return false;
-    if (a.localId && b.localId && String(a.localId) === String(b.localId)) return true;
-    const aPr = String(a.id_practica || "").trim().toLowerCase();
-    const bPr = String(b.id_practica || "").trim().toLowerCase();
-    if (aPr || bPr) {
-      return Boolean(aPr && bPr && aPr === bPr && isSubjectMatch(a, b));
+    if (a.localId && b.localId && String(a.localId) === String(b.localId))
+      return true;
+    if (a.id && b.id && String(a.id) === String(b.id))
+      return true;
+
+    const aPeg = String(a.id_practica_escenario_grupo || "").trim();
+    const bPeg = String(b.id_practica_escenario_grupo || "").trim();
+    if (aPeg && bPeg && aPeg.toLowerCase() === bPeg.toLowerCase()) {
+      return true;
     }
-    if (a.id_item && b.id_item && String(a.id_item) === String(b.id_item)) return true;
-    return isSubjectMatch(a, b);
+
+    if (a.id_item && b.id_item && String(a.id_item) === String(b.id_item))
+      return true;
+
+    if (!isSubjectMatch(a, b)) return false;
+    const aPr = String(a.id_practica || a.nombre_practica || "").trim().toLowerCase();
+    const bPr = String(b.id_practica || b.nombre_practica || "").trim().toLowerCase();
+    const aEsc = String(a.id_escenario || a.nombre_escenario || "").trim().toLowerCase();
+    const bEsc = String(b.id_escenario || b.nombre_escenario || "").trim().toLowerCase();
+    const aGrp = String(a.grupo || "").trim().toLowerCase();
+    const bGrp = String(b.grupo || "").trim().toLowerCase();
+
+    return aPr === bPr && aEsc === bEsc && aGrp === bGrp;
   };
 
   const canPlaceOnSubject = (item, period, targetSubject, line, startWeek) => {
@@ -867,22 +1281,33 @@ export default function ModalEsquema({
     const first = Math.max(1, Math.min(startWeek, semanas - duration + 1));
     const last = first + duration - 1;
     const existingRowId = item.isPlacedBlock ? item.id : "";
-    const itemKey = item.id_practica
-      ? `${targetSubject.id}-${item.id_practica}`
-      : (item.id_item || targetSubject.id);
+    const escId = item.id_escenario || "";
+    const escName = resolveScenarioName(item.nombre_escenario, escId);
+    const grp = String(item.grupo || "");
+    const prId = item.id_practica || "";
+    const itemKey = item.id_item || `${targetSubject.id}-${prId}-${escId}-${grp || "1"}`;
 
     const block = {
       ...item,
       id: existingRowId,
       isPlacedBlock: true,
       id_item: itemKey,
-      localId: `${itemKey}-${period}-${line}-${startWeek}-${Date.now()}`,
+      localId: item.localId || `${itemKey}-${period}-${line}-${startWeek}-${Date.now()}`,
       id_programa: idPrograma,
       id_asignatura: targetSubject.id,
-      id_practica: item.id_practica || "",
-      nombre_practica: item.nombre_practica || (item.id_practica ? item.nombre_asignatura : ""),
-      id_escenario: item.id_escenario || "",
-      nombre_escenario: item.nombre_escenario || "",
+      id_practica: prId,
+      nombre_practica:
+        item.nombre_practica ||
+        (item.id_practica ? item.nombre_asignatura : ""),
+      id_escenario: escId,
+      nombre_escenario: escName,
+      id_practica_escenario:
+        item.id_practica_escenario ||
+        (prId && escId ? `${prId}-ESC-${escId}` : ""),
+      id_practica_escenario_grupo:
+        item.id_practica_escenario_grupo ||
+        (prId && escId && grp ? `${prId}-ESC-${escId}-GRUPO-${grp}` : ""),
+      grupo: grp,
       periodicidad,
       total_periodos: totalPeriodos,
       numero_periodo: period,
@@ -893,7 +1318,7 @@ export default function ModalEsquema({
       semana_inicio: first,
       semana_fin: last,
       orden_fila: line,
-      color: getBlockColor(item, targetSubject),
+      color: item.color || getBlockColor(item, targetSubject),
     };
 
     setBlocks((old) => [
@@ -909,11 +1334,31 @@ export default function ModalEsquema({
   const autoPlace = (item, period, targetSubject) => {
     const lines = getSubjectLines(targetSubject, period);
     const duration = Number(item.numero_semanas) || 1;
+    const preferredStart = Number(item.semana_inicio) > 0 ? Number(item.semana_inicio) : null;
+
+    if (preferredStart && preferredStart + duration - 1 <= semanas) {
+      for (const line of lines) {
+        if (canPlaceOnSubject(item, period, targetSubject, line, preferredStart)) {
+          placeOnSubject(item, period, targetSubject, line, preferredStart);
+          return;
+        }
+      }
+      const newLine = lines.length + 1;
+      addLineToSubject(targetSubject.id);
+      placeOnSubject(item, period, targetSubject, newLine, preferredStart);
+      return;
+    }
+
     for (const line of lines) {
       const sBlocks = blocksFor(period).filter(
-        (b) => isSubjectMatch(b, targetSubject) && Number(b.numero_fila || 1) === line,
+        (b) =>
+          isSubjectMatch(b, targetSubject) &&
+          Number(b.numero_fila || 1) === line,
       );
-      const maxEnd = sBlocks.reduce((acc, b) => Math.max(acc, Number(b.semana_fin) || 0), 0);
+      const maxEnd = sBlocks.reduce(
+        (acc, b) => Math.max(acc, Number(b.semana_fin) || 0),
+        0,
+      );
       const startCandidate = maxEnd + 1;
       if (startCandidate + duration - 1 <= semanas) {
         placeOnSubject(item, period, targetSubject, line, startCandidate);
@@ -927,7 +1372,10 @@ export default function ModalEsquema({
 
   const save = async () => {
     setError("");
-    if (serializeEsquemaSnapshot(blocks) === initialBlocksSnapshotRef.current && !esUltimoPeriodo) {
+    if (
+      serializeEsquemaSnapshot(blocks) === initialBlocksSnapshotRef.current &&
+      !esUltimoPeriodo
+    ) {
       setPeriodoActivo((current) => current + 1);
       return;
     }
@@ -940,18 +1388,19 @@ export default function ModalEsquema({
     try {
       const newBlocks = Array.from(
         new Map(
-          blocks
-            .map((x) => [
-              [
-                x.id_asignatura,
-                x.id_practica || "",
-                x.numero_periodo,
-                x.numero_fila || 1,
-                x.semana_inicio,
-                x.semana_fin,
-              ].join("|"),
-              x,
-            ]),
+          blocks.map((x) => [
+            [
+              x.id_asignatura,
+              x.id_practica || "",
+              x.id_escenario || "",
+              x.grupo || "",
+              x.numero_periodo,
+              x.numero_fila || 1,
+              x.semana_inicio,
+              x.semana_fin,
+            ].join("|"),
+            x,
+          ]),
         ).values(),
       );
       const existing = newBlocks.filter((x) => x.id);
@@ -979,6 +1428,14 @@ export default function ModalEsquema({
                 x.nombre_practica || "",
                 x.id_escenario || "",
                 x.nombre_escenario || "",
+                x.id_practica_escenario ||
+                  (x.id_practica && x.id_escenario
+                    ? `${x.id_practica}-ESC-${x.id_escenario}`
+                    : ""),
+                x.id_practica_escenario_grupo ||
+                  (x.id_practica && x.id_escenario && x.grupo
+                    ? `${x.id_practica}-ESC-${x.id_escenario}-GRUPO-${x.grupo}`
+                    : ""),
               ],
               id: x.id,
             },
@@ -1010,6 +1467,14 @@ export default function ModalEsquema({
           x.nombre_practica || "",
           x.id_escenario || "",
           x.nombre_escenario || "",
+          x.id_practica_escenario ||
+            (x.id_practica && x.id_escenario
+              ? `${x.id_practica}-ESC-${x.id_escenario}`
+              : ""),
+          x.id_practica_escenario_grupo ||
+            (x.id_practica && x.id_escenario && x.grupo
+              ? `${x.id_practica}-ESC-${x.id_escenario}-GRUPO-${x.grupo}`
+              : ""),
         ];
       });
       if (rowsToInsert.length) {
@@ -1020,11 +1485,43 @@ export default function ModalEsquema({
         });
         if (!response?.status) throw Error();
       }
+
+      // Sincronizar semanas ajustadas en PRACTICA_ESCENARIO_GRUPO si existía id_practica_escenario_grupo
+      await Promise.allSettled(
+        newBlocks
+          .filter((x) => x.id_practica_escenario_grupo)
+          .map((x) =>
+            fetchPostGeneral({
+              dataSend: {
+                updateData: [
+                  x.id_practica_escenario_grupo,
+                  x.id_practica_escenario || "",
+                  x.id_practica || "",
+                  idPrograma,
+                  x.numero_periodo,
+                  x.id_practica_escenario_grupo,
+                  x.grupo || "1",
+                  x.numero_estudiantes || "",
+                  x.relacion || "",
+                  x.numero_estudiantes || "",
+                  x.numero_semanas,
+                  x.semana_inicio,
+                  x.semana_fin,
+                ],
+                id: x.id_practica_escenario_grupo,
+              },
+              sheetName: "PRACTICA_ESCENARIO_GRUPO",
+              urlEndPoint: `${URL}/updatePractice`,
+            }),
+          ),
+      );
+
       const updatedBlocks = newBlocks.map((x) => ({
         ...x,
         id: x.id || insertedIdByLocalId.get(x.localId) || x.id,
       }));
-      initialBlocksSnapshotRef.current = serializeEsquemaSnapshot(updatedBlocks);
+      initialBlocksSnapshotRef.current =
+        serializeEsquemaSnapshot(updatedBlocks);
       setBlocks(updatedBlocks);
       clearCache("/docServ");
       if (!esUltimoPeriodo) {
@@ -1041,7 +1538,15 @@ export default function ModalEsquema({
   };
   const Wrapper = embedded ? Box : Dialog;
   const wrapperProps = embedded
-    ? { sx: { width: "100%", boxSizing: "border-box", border: "1px solid #e0e0e0", borderRadius: 2, overflow: "hidden" } }
+    ? {
+        sx: {
+          width: "100%",
+          boxSizing: "border-box",
+          border: "1px solid #e0e0e0",
+          borderRadius: 2,
+          overflow: "hidden",
+        },
+      }
     : { open, onClose, fullWidth: true, maxWidth: "xl" };
 
   return (
@@ -1093,73 +1598,28 @@ export default function ModalEsquema({
               // Generar fichas disponibles para ubicar
               const availableItems = [];
               currentSubjects.forEach((s) => {
-                const sPractices = s.practicas || [];
-                if (sPractices.length > 0) {
-                  sPractices.forEach((pr, prIdx) => {
-                    const prId = String(pr.id_practica || pr.idPractica || pr.id || `PRAC-${prIdx + 1}`).trim();
-                    const prNombre = pr.nombre_practica || pr.nombrePractica || "Práctica";
-                    const itemKey = `${s.id}-${prId}`;
-                    const isAlreadyAssigned = assigned.some((b) => {
-                      if (!isSubjectMatch(b, s)) return false;
-                      const bPrId = String(b.id_practica || "").trim();
-                      if (prId && bPrId) {
-                        return bPrId.toLowerCase() === prId.toLowerCase();
-                      }
-                      if (b.id_item && String(b.id_item) === String(itemKey)) {
-                        return true;
-                      }
-                      return (
-                        !prId &&
-                        !bPrId &&
-                        b.nombre_practica &&
-                        prNombre &&
-                        String(b.nombre_practica).trim().toLowerCase() ===
-                          String(prNombre).trim().toLowerCase()
-                      );
-                    });
-                    if (!isAlreadyAssigned) {
-                      const escName = resolveScenarioName(pr.nombre_escenario, pr.id_escenario);
-                      const escPart = escName ? `: ${escName}` : "";
-                      const prWeeks = Number(pr.numero_semanas) || Number(s.numero_semanas) || 1;
-                      const semPart = `${prWeeks} sem.`;
-                      const label = `${prNombre}${escPart} - ${semPart}`;
-                      availableItems.push({
-                        ...s,
-                        id: "",
-                        localId: "",
-                        isPlacedBlock: false,
-                        targetSubject: s,
-                        id_item: itemKey,
-                        id_asignatura: s.id,
-                        id_practica: prId,
-                        nombre_practica: prNombre,
-                        id_escenario: pr.id_escenario || "",
-                        nombre_escenario: escName,
-                        numero_semanas: prWeeks,
-                        color: getPracticeColor(s, prIdx, sPractices.length),
-                        labelDisplay: label,
-                      });
-                    }
-                  });
-                } else {
-                  const isAlreadyAssigned = assigned.some((b) => isSubjectMatch(b, s));
+                const units = s.practicas || [];
+                units.forEach((unit) => {
+                  const isAlreadyAssigned = assigned.some((b) =>
+                    isSamePlacedItem(b, unit),
+                  );
                   if (!isAlreadyAssigned) {
+                    const escPart = unit.nombre_escenario
+                      ? `: ${unit.nombre_escenario}`
+                      : "";
+                    const grpPart = unit.grupo ? ` (G${unit.grupo})` : "";
+                    const semPart = `${unit.numero_semanas || 1} sem.`;
+                    const label = `${unit.nombre_practica || s.nombre_asignatura}${escPart}${grpPart} - ${semPart}`;
                     availableItems.push({
-                      ...s,
+                      ...unit,
                       id: "",
                       localId: "",
                       isPlacedBlock: false,
                       targetSubject: s,
-                      id_item: s.id,
-                      id_asignatura: s.id,
-                      id_practica: "",
-                      nombre_practica: "",
-                      numero_semanas: Number(s.numero_semanas) || 1,
-                      color: color(s.id),
-                      labelDisplay: `${s.nombre_asignatura} (${s.numero_semanas || 1} sem.)`,
+                      labelDisplay: label,
                     });
                   }
-                }
+                });
               });
 
               return (
@@ -1169,12 +1629,21 @@ export default function ModalEsquema({
                     borderRadius: 1,
                   }}
                 >
-                  <Box sx={{ mb: 1.5, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <Box
+                    sx={{
+                      mb: 1.5,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
                     <Typography sx={{ fontWeight: "bold" }}>
-                      {labelPrefix} {toRoman(p)}: {semanas} semanas de actividades
+                      {labelPrefix} {toRoman(p)}: {semanas} semanas de
+                      actividades
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      Haz clic en una práctica para ubicarla automáticamente o arrástrala a la semana deseada
+                      Haz clic en una práctica para ubicarla automáticamente o
+                      arrástrala a la semana deseada
                     </Typography>
                   </Box>
 
@@ -1242,7 +1711,10 @@ export default function ModalEsquema({
                                 <Box
                                   sx={{
                                     gridColumn: "1",
-                                    gridRow: lines.length > 1 ? `span ${lines.length}` : undefined,
+                                    gridRow:
+                                      lines.length > 1
+                                        ? `span ${lines.length}`
+                                        : undefined,
                                     p: 1,
                                     borderTop: "1px solid #bbb",
                                     borderRight: "2px solid #bbb",
@@ -1253,7 +1725,14 @@ export default function ModalEsquema({
                                     gap: 1,
                                   }}
                                 >
-                                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, overflow: "hidden" }}>
+                                  <Box
+                                    sx={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 1,
+                                      overflow: "hidden",
+                                    }}
+                                  >
                                     <Box
                                       sx={{
                                         width: 12,
@@ -1277,9 +1756,28 @@ export default function ModalEsquema({
                                         title={s.nombre_asignatura}
                                       >
                                         {s.nombre_asignatura}
+                                        {s.nombre_practica
+                                          ? ` · ${s.nombre_practica}`
+                                          : ""}
+                                        {s.nombre_escenario
+                                          ? ` · ${s.nombre_escenario}`
+                                          : ""}
+                                        {s.grupo
+                                          ? ` · GRUPO ${s.grupo}`
+                                          : ""}
                                       </Typography>
-                                      <Typography variant="caption" sx={{ fontSize: 10, color: "text.secondary" }}>
-                                        {s.numero_semanas || semanas} sem. {lines.length > 1 ? `(${lines.length} líneas)` : ""}
+                                      <Typography
+                                        variant="caption"
+                                        sx={{
+                                          fontSize: 10,
+                                          color: "text.secondary",
+                                        }}
+                                      >
+                                        {s.numero_semanas || semanas} sem.{" "}
+                                        {s.grupo ? ` · GRUPO ${s.grupo}` : ""}{" "}
+                                        {lines.length > 1
+                                          ? `(${lines.length} líneas)`
+                                          : ""}
                                       </Typography>
                                     </Box>
                                   </Box>
@@ -1295,7 +1793,10 @@ export default function ModalEsquema({
                                       textTransform: "none",
                                       color: "text.secondary",
                                       flexShrink: 0,
-                                      "&:hover": { color: "primary.main", backgroundColor: "rgba(0,0,0,0.05)" },
+                                      "&:hover": {
+                                        color: "primary.main",
+                                        backgroundColor: "rgba(0,0,0,0.05)",
+                                      },
                                     }}
                                   >
                                     + Línea
@@ -1322,14 +1823,17 @@ export default function ModalEsquema({
                                         2,
                                     );
                                 const isLastWeek =
-                                  Boolean(b) && weekNum === Number(b.semana_fin);
+                                  Boolean(b) &&
+                                  weekNum === Number(b.semana_fin);
                                 const blockLabel = b
                                   ? `${b.nombre_practica || b.nombre_asignatura}${
-                                      b.id_practica && (s.practicas || []).length > 1 ? ` (${b.id_practica})` : ""
-                                    }`
+                                      b.nombre_escenario ? ` - ${b.nombre_escenario}` : ""
+                                    }${b.grupo ? ` (G${b.grupo})` : ""}`
                                   : "";
                                 const fullTitle = b
-                                  ? `${b.nombre_practica || b.nombre_asignatura}${b.nombre_escenario ? ` (${b.nombre_escenario})` : ""} [Sem. ${b.semana_inicio}-${b.semana_fin}]`
+                                  ? `${b.nombre_practica || b.nombre_asignatura}${
+                                      b.nombre_escenario ? ` (${b.nombre_escenario})` : ""
+                                    }${b.grupo ? ` - Grupo ${b.grupo}` : ""} [Sem. ${b.semana_inicio}-${b.semana_fin}]`
                                   : "";
 
                                 return (
@@ -1337,25 +1841,52 @@ export default function ModalEsquema({
                                     key={w}
                                     title={fullTitle}
                                     draggable={Boolean(b)}
-                                    onDragStart={() => b && setDrag({ ...b, targetSubject: s })}
+                                    onDragStart={() =>
+                                      b && setDrag({ ...b, targetSubject: s })
+                                    }
                                     onDragOver={(e) => e.preventDefault()}
                                     onDrop={() => {
                                       if (drag) {
-                                        if (drag.targetSubject && !isSubjectMatch(drag.targetSubject, s)) {
+                                        if (
+                                          drag.targetSubject &&
+                                          !isSubjectMatch(drag.targetSubject, s)
+                                        ) {
                                           return;
                                         }
-                                        if (canPlaceOnSubject(drag, p, s, lineIdx, weekNum)) {
-                                          placeOnSubject(drag, p, s, lineIdx, weekNum);
+                                        if (
+                                          canPlaceOnSubject(
+                                            drag,
+                                            p,
+                                            s,
+                                            lineIdx,
+                                            weekNum,
+                                          )
+                                        ) {
+                                          placeOnSubject(
+                                            drag,
+                                            p,
+                                            s,
+                                            lineIdx,
+                                            weekNum,
+                                          );
                                         }
                                       }
                                     }}
                                     sx={{
                                       minHeight: 46,
-                                      borderTop: lineIdx === 1 ? "1px solid #bbb" : "1px dashed #d0d7de",
+                                      borderTop:
+                                        lineIdx === 1
+                                          ? "1px solid #bbb"
+                                          : "1px dashed #d0d7de",
                                       borderLeft: "1px solid #eee",
-                                      backgroundColor: b ? getBlockColor(b, s) : "transparent",
+                                      backgroundColor: b
+                                        ? getBlockColor(b, s)
+                                        : "transparent",
                                       fontSize: 10,
-                                      overflow: middle || isLastWeek ? "visible" : "hidden",
+                                      overflow:
+                                        middle || isLastWeek
+                                          ? "visible"
+                                          : "hidden",
                                       whiteSpace: "nowrap",
                                       textAlign: "center",
                                       display: "flex",
@@ -1367,7 +1898,9 @@ export default function ModalEsquema({
                                       px: 0.25,
                                       transition: "background-color 0.15s",
                                       "&:hover": {
-                                        backgroundColor: b ? undefined : "rgba(0,0,0,0.04)",
+                                        backgroundColor: b
+                                          ? undefined
+                                          : "rgba(0,0,0,0.04)",
                                       },
                                     }}
                                   >
@@ -1390,7 +1923,8 @@ export default function ModalEsquema({
                                           fontSize: 11,
                                           lineHeight: 1,
                                           color: "#333",
-                                          backgroundColor: "rgba(255,255,255,0.9)",
+                                          backgroundColor:
+                                            "rgba(255,255,255,0.9)",
                                           border: "1px solid rgba(0,0,0,0.2)",
                                           borderRadius: "50%",
                                           width: 15,
@@ -1417,9 +1951,11 @@ export default function ModalEsquema({
                                           mt: isLastWeek ? 1.25 : 0,
                                           px: 0.5,
                                           maxWidth: "100%",
-                                          backgroundColor: "rgba(255,255,255,0.92)",
+                                          backgroundColor:
+                                            "rgba(255,255,255,0.92)",
                                           borderRadius: 1,
-                                          boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                                          boxShadow:
+                                            "0 1px 3px rgba(0,0,0,0.2)",
                                           border: "1px solid rgba(0,0,0,0.12)",
                                         }}
                                       >
@@ -1448,15 +1984,24 @@ export default function ModalEsquema({
                     </Box>
                   </Box>
 
-                  <Typography variant="subtitle2" sx={{ mt: 2, fontWeight: 600 }}>
+                  <Typography
+                    variant="subtitle2"
+                    sx={{ mt: 2, fontWeight: 600 }}
+                  >
                     Prácticas disponibles para ubicar en su asignatura
                   </Typography>
                   {availableItems.length === 0 ? (
                     <Typography variant="caption" color="text.secondary">
-                      Todas las prácticas de este período ya han sido ubicadas en el esquema.
+                      Todas las prácticas de este período ya han sido ubicadas
+                      en el esquema.
                     </Typography>
                   ) : (
-                    <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
+                    <Stack
+                      direction="row"
+                      flexWrap="wrap"
+                      gap={1}
+                      sx={{ mt: 1 }}
+                    >
                       {availableItems.map((item, idx) => (
                         <Box
                           key={`${item.id_item || item.id}-${idx}`}
@@ -1468,7 +2013,9 @@ export default function ModalEsquema({
                             p: 1,
                             borderRadius: 1,
                             cursor: "pointer",
-                            backgroundColor: item.color || color(item.id_asignatura || item.id),
+                            backgroundColor:
+                              item.color ||
+                              color(item.id_asignatura || item.id),
                             fontSize: 12,
                             fontWeight: 500,
                             boxShadow: 1,
@@ -1491,7 +2038,9 @@ export default function ModalEsquema({
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onBack} disabled={saving}>Atrás</Button>
+        <Button onClick={onBack} disabled={saving}>
+          Atrás
+        </Button>
         <Box sx={{ flexGrow: 1 }} />
         <Button onClick={onClose}>Cancelar</Button>
         <Button
@@ -1499,12 +2048,13 @@ export default function ModalEsquema({
           startIcon={<SaveIcon />}
           onClick={save}
           disabled={saving || loading}
+          sx={{ textTransform: "none" }}
         >
           {saving
             ? "Guardando..."
             : esUltimoPeriodo
-              ? "Guardar y continuar a Horarios"
-              : "Guardar y continuar con el siguiente periodo"}
+              ? "Continuar a Horarios"
+              : "Continuar (siguiente periodo)"}
         </Button>
       </DialogActions>
     </Wrapper>
