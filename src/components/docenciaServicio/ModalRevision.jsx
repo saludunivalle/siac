@@ -719,8 +719,7 @@ export default function ModalRevision({
   };
 
   const rows = useMemo(() => {
-    const seen = new Set();
-    return (practicas || [])
+    const mappedRows = (practicas || [])
       .filter((row) => {
         const rowProgram = firstValue(
           row,
@@ -821,17 +820,198 @@ export default function ModalRevision({
             "max_beneficiarios_periodo",
             "estudiantes_beneficiados",
           ),
+          groupId: firstValue(
+            row,
+            "id_practica_escenario_grupo",
+            "id_grupo",
+          ),
+          group: firstValue(row, "grupo"),
+          weekStart: firstValue(row, "semana_inicio"),
+          weekEndGroup: firstValue(row, "semana_fin"),
+          groupStudents: firstValue(row, "numero_estudiantes"),
         };
-      })
-      .filter((row) => {
-        if (seen.has(row.key)) return false;
-        seen.add(row.key);
-        return true;
-      })
+      });
+    const grouped = new Map();
+    mappedRows.forEach((row) => {
+      const current = grouped.get(row.key) || [];
+      current.push(row);
+      grouped.set(row.key, current);
+    });
+    return Array.from(grouped.values())
+      .map((groupRows) => ({
+        ...groupRows[0],
+        groupRows,
+      }))
       .sort(
         (a, b) => a.period - b.period || a.subject.localeCompare(b.subject),
       );
   }, [practicas, idPrograma, escenariosData]);
+
+  const numberValue = (value) =>
+    Number(String(value ?? "").replace(",", ".").match(/-?\d+(?:\.\d+)?/)?.[0]) || 0;
+
+  const specificMetrics = (row) => {
+    const fallback = {
+      simultaneous: numberValue(row.simultaneousStudents),
+      groupsPerDay: numberValue(row.groupsPerDay),
+      maxStudentsPerDay: numberValue(row.maxStudentsPerDay),
+      groupsPerWeek: numberValue(row.groupsPerWeek),
+    };
+    const scheduleRows = schedulesForRow(row);
+    const sourceGroups = Array.isArray(row.groupRows) && row.groupRows.length
+      ? row.groupRows
+      : [row];
+    const groups = [];
+    const seenGroups = new Set();
+
+    sourceGroups.forEach((group, index) => {
+      const groupId = String(
+        group.groupId || group.group || `group-${index}`,
+      ).trim().toLowerCase();
+      const groupNumber = groupId.startsWith("group-")
+        ? ""
+        : groupFromId(groupId);
+      const groupStart = numberValue(group.weekStart);
+      const groupEnd =
+        numberValue(group.weekEndGroup || group.weekEnd) || groupStart;
+      const groupKey = [
+        groupId,
+        group.weekStart || "",
+        group.weekEndGroup || group.weekEnd || "",
+      ].join("|");
+      if (seenGroups.has(groupKey)) return;
+      seenGroups.add(groupKey);
+
+      const groupScheduleRows = scheduleRows.filter((scheduleRow) => {
+        const scheduleGroupId = String(
+          firstValue(
+            scheduleRow,
+            "id_practica_escenario_grupo",
+            "id_grupo",
+            "grupo",
+          ) || "",
+        )
+          .trim()
+          .toLowerCase();
+        const scheduleGroupNumber = groupFromId(scheduleGroupId);
+        if (groupNumber && scheduleGroupNumber) {
+          return groupNumber === scheduleGroupNumber;
+        }
+        if (scheduleGroupId && groupId && !groupId.startsWith("group-")) {
+          if (scheduleGroupId === groupId) return true;
+          if (scheduleGroupId.endsWith(groupId)) return true;
+        }
+        const scheduleStart = numberValue(
+          firstValue(scheduleRow, "semana_inicio"),
+        );
+        const scheduleEnd = numberValue(
+          firstValue(scheduleRow, "semana_fin"),
+        );
+        return Boolean(
+          groupStart &&
+            groupEnd &&
+            scheduleStart &&
+            scheduleEnd &&
+            groupStart <= scheduleEnd &&
+            groupEnd >= scheduleStart,
+        );
+      });
+      const windows = groupScheduleRows
+        .map((scheduleRow) => ({
+          start:
+            numberValue(firstValue(scheduleRow, "semana_inicio")) ||
+            numberValue(group.weekStart),
+          end:
+            numberValue(firstValue(scheduleRow, "semana_fin")) ||
+            numberValue(group.weekEndGroup || group.weekEnd),
+          schedule: parseSchedule(
+            firstValue(scheduleRow, "horario_json", "horario"),
+          ),
+        }))
+        .filter((window) => window.start > 0 && window.end >= window.start);
+      if (!windows.length) return;
+
+      const students =
+        numberValue(group.groupStudents) || numberValue(group.simultaneousStudents);
+      groups.push({ students, windows });
+    });
+
+    if (!groups.length) return fallback;
+
+    const activeFor = (group, week, day, hour) =>
+      group.windows.some(
+        (window) =>
+          week >= window.start &&
+          week <= window.end &&
+          Array.isArray(window.schedule?.[day]) &&
+          window.schedule[day].includes(hour),
+      );
+    const slots = new Set();
+    groups.forEach((group) =>
+      group.windows.forEach((window) =>
+        Object.entries(window.schedule || {}).forEach(([day, hours]) =>
+          (Array.isArray(hours) ? hours : []).forEach((hour) =>
+            slots.add(`${day}|${hour}`),
+          ),
+        ),
+      ),
+    );
+
+    let maxStudents = 0;
+    let maxGroupsPerDay = 0;
+    slots.forEach((slot) => {
+      const [day, hour] = slot.split("|");
+      const boundaries = new Set();
+      groups.forEach((group) =>
+        group.windows.forEach((window) => {
+          boundaries.add(window.start);
+          boundaries.add(window.end + 1);
+        }),
+      );
+      [...boundaries]
+        .sort((a, b) => a - b)
+        .forEach((week) => {
+          const active = groups.filter((group) =>
+            activeFor(group, week, day, hour),
+          );
+          maxGroupsPerDay = Math.max(maxGroupsPerDay, active.length);
+          maxStudents = Math.max(
+            maxStudents,
+            active.reduce((total, group) => total + group.students, 0),
+          );
+        });
+    });
+
+    const weekBoundaries = new Set();
+    groups.forEach((group) =>
+      group.windows.forEach((window) => {
+        weekBoundaries.add(window.start);
+        weekBoundaries.add(window.end + 1);
+      }),
+    );
+    let maxGroupsPerWeek = 0;
+    [...weekBoundaries]
+      .sort((a, b) => a - b)
+      .forEach((week) => {
+        const active = groups.filter((group) =>
+          group.windows.some(
+            (window) =>
+              week >= window.start && week <= window.end &&
+              Object.values(window.schedule || {}).some(
+                (hours) => Array.isArray(hours) && hours.length,
+              ),
+          ),
+        );
+        maxGroupsPerWeek = Math.max(maxGroupsPerWeek, active.length);
+      });
+
+    return {
+      simultaneous: maxStudents || fallback.simultaneous,
+      groupsPerDay: maxGroupsPerDay || fallback.groupsPerDay,
+      maxStudentsPerDay: maxStudents || fallback.maxStudentsPerDay,
+      groupsPerWeek: maxGroupsPerWeek || fallback.groupsPerWeek,
+    };
+  };
 
   const competencyRows = useMemo(() => {
     const seen = new Set();
@@ -1133,21 +1313,24 @@ export default function ModalRevision({
         );
         addTable(
           REPORT_COLUMNS.specific,
-          scenarioRows.map((row) => [
-            row.period ? toRoman(row.period) : "-",
-            text(row.practice),
-            text(info.services),
-            "-",
-            "-",
-            "-",
-            text(row.simultaneousStudents),
-            text(row.groupsPerDay),
-            text(row.maxStudentsPerDay),
-            text(row.groupsPerWeek),
-            text(row.timesInPeriod),
-            text(row.beneficiaries),
-            text(row.beneficiariesPeriod),
-          ]),
+          scenarioRows.map((row) => {
+            const metrics = specificMetrics(row);
+            return [
+              row.period ? toRoman(row.period) : "-",
+              text(row.practice),
+              text(info.services),
+              "-",
+              "-",
+              "-",
+              text(metrics.simultaneous),
+              text(metrics.groupsPerDay),
+              text(metrics.maxStudentsPerDay),
+              text(metrics.groupsPerWeek),
+              text(row.timesInPeriod),
+              text(row.beneficiaries),
+              text(row.beneficiariesPeriod),
+            ];
+          }),
           { startY: y, fontSize: 5.5 },
         );
 
@@ -1590,7 +1773,9 @@ export default function ModalRevision({
                             <TableBody>
                               {rows
                                 .filter((row) => row.scenarioKey === key)
-                                .map((row) => (
+                                .map((row) => {
+                                  const metrics = specificMetrics(row);
+                                  return (
                                   <TableRow key={`${row.key}-specific`} hover>
                                     <TableCell>
                                       {row.period ? toRoman(row.period) : "—"}
@@ -1603,16 +1788,16 @@ export default function ModalRevision({
                                     <TableCell>—</TableCell>
                                     <TableCell>—</TableCell>
                                     <TableCell>
-                                      {row.simultaneousStudents || "—"}
+                                      {metrics.simultaneous || "—"}
                                     </TableCell>
                                     <TableCell>
-                                      {row.groupsPerDay || "—"}
+                                      {metrics.groupsPerDay || "—"}
                                     </TableCell>
                                     <TableCell>
-                                      {row.maxStudentsPerDay || "—"}
+                                      {metrics.maxStudentsPerDay || "—"}
                                     </TableCell>
                                     <TableCell>
-                                      {row.groupsPerWeek || "—"}
+                                      {metrics.groupsPerWeek || "—"}
                                     </TableCell>
                                     <TableCell>
                                       {row.timesInPeriod || "—"}
@@ -1624,7 +1809,8 @@ export default function ModalRevision({
                                       {row.beneficiariesPeriod || "—"}
                                     </TableCell>
                                   </TableRow>
-                                ))}
+                                  );
+                                })}
                             </TableBody>
                           </Table>
                         </TableContainer>
