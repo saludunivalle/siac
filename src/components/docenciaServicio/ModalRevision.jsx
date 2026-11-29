@@ -17,9 +17,11 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import DownloadIcon from "@mui/icons-material/Download";
 import { fetchPostGeneral } from "../../service/fetch";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -32,7 +34,8 @@ const cleanKey = (value) =>
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]/g, "");
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/pratica/g, "practica");
 
 const readValue = (row, ...names) => {
   const wanted = names.map(cleanKey);
@@ -94,6 +97,36 @@ const firstValue = (row, ...names) => {
   return value === null || value === undefined ? "" : String(value).trim();
 };
 
+const groupFromId = (value) => {
+  const raw = String(value || "").trim();
+  const match = raw.match(/(?:GRUPO|GROUP)[\s_-]*(\d+)/i);
+  if (match) return match[1];
+  const trailingNumber = raw.match(/(\d+)$/);
+  return trailingNumber ? trailingNumber[1] : "";
+};
+
+const shortenColumnTitle = (title, maxWords = 7) => {
+  const words = String(title || "").trim().split(/\s+/).filter(Boolean);
+  return words.length > maxWords
+    ? `${words.slice(0, maxWords).join(" ")}...`
+    : String(title || "");
+};
+
+const ReportColumnHeader = ({ column }) => (
+  <Tooltip title={column} arrow placement="top">
+    <Box
+      component="span"
+      sx={{
+        display: "inline-block",
+        cursor: "help",
+        lineHeight: 1.2,
+      }}
+    >
+      {shortenColumnTitle(column)}
+    </Box>
+  </Tooltip>
+);
+
 export default function ModalRevision({
   open = true,
   programa = {},
@@ -128,11 +161,21 @@ export default function ModalRevision({
       }),
       fetchPostGeneral({
         dataSend: {},
+        sheetName: "PRACTICA_ESCENARIO",
+        urlEndPoint: `${URL}/docServ`,
+      }),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "PRACTICA_ESCENARIO_GRUPO",
+        urlEndPoint: `${URL}/docServ`,
+      }),
+      fetchPostGeneral({
+        dataSend: {},
         sheetName: "HORARIOS",
         urlEndPoint: `${URL}/docServ`,
       }),
     ])
-      .then(([practicasResponse, horariosResponse]) => {
+      .then(([practicasResponse, escenariosResponse, gruposResponse, horariosResponse]) => {
         if (!active) return;
         const rows = Array.isArray(practicasResponse?.data)
           ? practicasResponse.data
@@ -143,6 +186,70 @@ export default function ModalRevision({
               readValue(row, "id_programa", "ID_PROGRAMA", "id programa"),
             ).trim() === idPrograma,
         );
+        const scenarioRows = Array.isArray(escenariosResponse?.data)
+          ? escenariosResponse.data.filter(
+              (row) =>
+                firstValue(row, "id_programa", "ID_PROGRAMA", "id programa") ===
+                idPrograma,
+            )
+          : [];
+        const groupRows = Array.isArray(gruposResponse?.data)
+          ? gruposResponse.data.filter(
+              (row) =>
+                firstValue(row, "id_programa", "ID_PROGRAMA", "id programa") ===
+                idPrograma,
+            )
+          : [];
+        const practiceId = (row) =>
+          firstValue(row, "id_practica", "ID Práctica", "codigo_practica");
+        const scenarioId = (row) =>
+          firstValue(row, "id_practica_escenario", "id_pratica_escenario");
+        const expandedRows = scenarioRows.length
+          ? scenarioRows.flatMap((scenario) => {
+              const source = rows.find(
+                (practice) => practiceId(practice) === practiceId(scenario),
+              ) || {};
+              const scId = scenarioId(scenario).toLowerCase();
+              const scPrac = practiceId(scenario).toLowerCase();
+              const scEsc = firstValue(scenario, "id_escenario", "ID Escenario").toLowerCase();
+              const groups = groupRows.filter((group) => {
+                const gScId = scenarioId(group).toLowerCase();
+                const gPrac = practiceId(group).toLowerCase();
+                const gEsc = firstValue(group, "id_escenario", "ID Escenario").toLowerCase();
+                const gPeg = firstValue(group, "id_practica_escenario_grupo").toLowerCase();
+                return (
+                  (scId && gScId === scId) ||
+                  (scId && gPeg.startsWith(`${scId}-`)) ||
+                  (scPrac &&
+                    (gPrac === scPrac || gPeg.startsWith(`${scPrac}-`)) &&
+                    ((scEsc && gEsc === scEsc) ||
+                      (scEsc && gPeg.includes(`-esc-${scEsc}-`))))
+                );
+              });
+              return (groups.length ? groups : [null]).map((group) => ({
+                ...source,
+                ...scenario,
+                id_practica_escenario_grupo: group
+                  ? firstValue(group, "id_practica_escenario_grupo")
+                  : "",
+                grupo: group ? firstValue(group, "grupo") : "",
+                numero_estudiantes: group
+                  ? firstValue(group, "numero_estudiantes")
+                  : "",
+                relacion: group ? firstValue(group, "relacion") : "",
+                estudiantes_beneficiados: group
+                  ? firstValue(group, "estudiantes_beneficiados")
+                  : "",
+                numero_semanas: group
+                  ? firstValue(group, "numero_semanas", "semanas")
+                  : "",
+                semana_inicio: group
+                  ? firstValue(group, "semana_inicio")
+                  : "",
+                semana_fin: group ? firstValue(group, "semana_fin") : "",
+              }));
+            })
+          : filtered;
         const scheduleRows = Array.isArray(horariosResponse?.data)
           ? horariosResponse.data.filter(
               (row) =>
@@ -151,7 +258,9 @@ export default function ModalRevision({
                 ).trim() === idPrograma,
             )
           : [];
-        setPracticas(filtered.length > 0 ? filtered : practicasData || []);
+        setPracticas(
+          expandedRows.length > 0 ? expandedRows : practicasData || [],
+        );
         setHorarios(scheduleRows);
       })
       .catch(() => {
@@ -239,9 +348,31 @@ export default function ModalRevision({
       "domingo",
     ];
     const parts = [];
+    const timeToMinutes = (value) => {
+      const match = String(value || "").match(/(\d{1,2}):(\d{2})/);
+      return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+    };
+    const formatTime = (value) => {
+      const match = String(value || "").match(/(\d{1,2}):(\d{2})/);
+      return match
+        ? `${String(Number(match[1])).padStart(2, "0")}:${match[2]}`
+        : String(value || "").trim();
+    };
+    const parseInterval = (value) => {
+      const match = String(value || "").match(
+        /(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/,
+      );
+      if (!match) return null;
+      return {
+        start: formatTime(match[1]),
+        end: formatTime(match[2]),
+        startMinutes: timeToMinutes(match[1]),
+        endMinutes: timeToMinutes(match[2]),
+      };
+    };
     scheduleRows.forEach((row, rowIndex) => {
       const schedule = parseSchedule(
-        readValue(row, "horario", "horarios", "schedule"),
+        readValue(row, "horario_json", "horario", "horarios", "schedule"),
       );
       const dayParts = [];
       days.forEach((day) => {
@@ -253,42 +384,40 @@ export default function ModalRevision({
             ? schedule[scheduleKey]
             : [];
         if (!values.length) return;
+        const intervals = values
+          .map(parseInterval)
+          .filter(Boolean)
+          .sort((a, b) => a.startMinutes - b.startMinutes);
         const ranges = [];
-        let start = String(values[0]).split("-")[0].trim();
-        let end = "";
-        const getStartMinutes = (value) => {
-          const match = String(value).match(/(\d{1,2}):(\d{2})/);
-          return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
-        };
-        const getEndLabel = (value) => {
-          const match = String(value).match(/-\s*(\d{1,2}:\d{2})/);
-          return match ? match[1] : String(value).split("-").pop().trim();
-        };
-        end = getEndLabel(values[0]);
-        values.slice(1).forEach((value) => {
-          const nextStart = getStartMinutes(value);
-          const endMinutes = getStartMinutes(end);
-          if (nextStart === endMinutes) {
-            end = getEndLabel(value);
+        intervals.forEach((interval) => {
+          const previous = ranges[ranges.length - 1];
+          if (previous && interval.startMinutes === previous.endMinutes) {
+            previous.end = interval.end;
+            previous.endMinutes = interval.endMinutes;
           } else {
-            ranges.push(`${start} - ${end}`);
-            start = String(value).split("-")[0].trim();
-            end = getEndLabel(value);
+            ranges.push({ ...interval });
           }
         });
-        ranges.push(`${start} - ${end}`);
-        dayParts.push(`${day} ${ranges.join(" / ")}`);
+        ranges.forEach((range) => {
+          dayParts.push(`${day} ${range.start} - ${range.end}`);
+        });
       });
-      if (dayParts.length)
-        parts.push(`Grupo ${rowIndex + 1} ${dayParts.join(" / ")}`);
+      if (dayParts.length) {
+        const rawGroup =
+          firstValue(row, "id_practica_escenario_grupo", "id_grupo") ||
+          firstValue(row, "grupo");
+        const grpVal = groupFromId(rawGroup) || rawGroup;
+        const grpName = grpVal ? `Grupo ${grpVal}:` : `Grupo ${rowIndex + 1}:`;
+        parts.push(`${grpName} ${dayParts.join(" / ")}`);
+      }
     });
-    return parts.join(" / ") || "—";
+    return parts.join("; ") || "—";
   };
 
   const totalWeeklyHours = (scheduleRows) =>
     scheduleRows.reduce((total, row) => {
       const schedule = parseSchedule(
-        readValue(row, "horario", "horarios", "schedule"),
+        readValue(row, "horario_json", "horario", "horarios", "schedule"),
       );
       return (
         total +
@@ -300,10 +429,46 @@ export default function ModalRevision({
       );
     }, 0);
 
+  const durationWeeksForRow = (row, scheduleRows) => {
+    const rowWeekEnd = Number(row.weekEnd);
+    if (rowWeekEnd > 0) return rowWeekEnd;
+
+    // Si la fila visual fue deduplicada porque hay varios grupos, tomar la
+    // semana fin del primer grupo que tenga ese dato disponible.
+    const firstGroupWeekEnd = scheduleRows
+      .map((scheduleRow) => Number(firstValue(scheduleRow, "semana_fin")))
+      .find((weekEnd) => weekEnd > 0);
+    if (firstGroupWeekEnd) return firstGroupWeekEnd;
+
+    const stored = Number(firstValue(row, "numero_semanas", "semanas"));
+    if (stored > 0) return stored;
+    const spans = new Set();
+    scheduleRows.forEach((scheduleRow) => {
+      const start = Number(firstValue(scheduleRow, "semana_inicio"));
+      const end = Number(firstValue(scheduleRow, "semana_fin"));
+      if (start > 0 && end >= start) spans.add(`${start}-${end}`);
+    });
+    return Array.from(spans).reduce((total, span) => {
+      const [start, end] = span.split("-").map(Number);
+      return total + end - start + 1;
+    }, 0);
+  };
+
   const schedulesForRow = (row) => {
     const practiceId = row.practiceId;
     const practiceName = row.practice;
-    return horarios.filter((scheduleRow) => {
+    const rowSubjectId = row.subjectId || firstValue(row, "id_asignatura");
+    const rowScenarioId =
+      row.practiceScenarioId ||
+      firstValue(row, "id_practica_escenario", "id_pratica_escenario");
+    const rowScenarioCode = row.scenarioId || firstValue(row, "id_escenario");
+    const normalized = (value) => String(value || "").trim().toLowerCase();
+    const matchedRows = horarios.filter((scheduleRow) => {
+      const scheduleSubjectId = firstValue(
+        scheduleRow,
+        "id_asignatura",
+        "ID Asignatura",
+      );
       const schedulePracticeId = firstValue(
         scheduleRow,
         "id_practica",
@@ -315,14 +480,74 @@ export default function ModalRevision({
         "nombre_practica",
         "nombre de la practica formativa o rotacion",
       );
-      const samePractice = practiceId
-        ? schedulePracticeId === practiceId
-        : schedulePracticeName === practiceName;
+      const scheduleScenarioId = firstValue(
+        scheduleRow,
+        "id_practica_escenario",
+        "id_pratica_escenario",
+      );
+      const scheduleScenarioCode = firstValue(
+        scheduleRow,
+        "id_escenario",
+        "ID Escenario",
+      );
+      const relationMatches =
+        rowScenarioId &&
+        scheduleScenarioId &&
+        normalized(rowScenarioId) === normalized(scheduleScenarioId);
+      const scenarioCodeMatches =
+        rowScenarioCode &&
+        scheduleScenarioCode &&
+        normalized(rowScenarioCode) === normalized(scheduleScenarioCode);
+      const sameScenario = rowScenarioId || rowScenarioCode
+        ? relationMatches || scenarioCodeMatches
+        : true;
+      const samePractice =
+        relationMatches ||
+        (practiceId && schedulePracticeId === practiceId) ||
+        (!practiceId && schedulePracticeName === practiceName);
+      const sameSubject = rowSubjectId
+        ? Boolean(
+            scheduleSubjectId &&
+              normalized(rowSubjectId) === normalized(scheduleSubjectId),
+          )
+        : true;
       return (
         samePractice &&
+        sameScenario &&
+        sameSubject &&
         periodNumber(readValue(scheduleRow, "numero_periodo", "periodo")) ===
           row.period
       );
+    });
+
+    const seen = new Set();
+    return matchedRows.filter((scheduleRow) => {
+      const groupKey =
+        firstValue(
+          scheduleRow,
+          "id_practica_escenario_grupo",
+          "id_grupo",
+        ) ||
+        [
+          firstValue(scheduleRow, "id_practica"),
+          firstValue(scheduleRow, "id_escenario"),
+          firstValue(scheduleRow, "grupo"),
+        ].join("|");
+      const scheduleKey = [
+        normalized(groupKey),
+        firstValue(scheduleRow, "semana_inicio"),
+        firstValue(scheduleRow, "semana_fin"),
+        readValue(
+          scheduleRow,
+          "horario_json",
+          "horario",
+          "horarios",
+          "schedule",
+        ),
+      ].join("|");
+      if (seen.has(scheduleKey)) return false;
+      seen.add(scheduleKey);
+      return true;
     });
   };
 
@@ -494,8 +719,7 @@ export default function ModalRevision({
   };
 
   const rows = useMemo(() => {
-    const seen = new Set();
-    return (practicas || [])
+    const mappedRows = (practicas || [])
       .filter((row) => {
         const rowProgram = firstValue(
           row,
@@ -525,6 +749,17 @@ export default function ModalRevision({
           "ID Práctica",
           "codigo_practica",
         );
+        const subjectId = firstValue(
+          row,
+          "id_asignatura",
+          "ID Asignatura",
+        );
+        const practiceScenarioId = firstValue(
+          row,
+          "id_practica_escenario",
+          "id_pratica_escenario",
+        );
+        const scenarioId = firstValue(row, "id_escenario", "id escenario");
         const key = [period, subject, practice, scenarioName(row)]
           .join("|")
           .toLowerCase();
@@ -532,8 +767,12 @@ export default function ModalRevision({
           key,
           period,
           subject,
+          subjectId,
           practice,
           practiceId,
+          practiceScenarioId,
+          scenarioId,
+          weekEnd: firstValue(row, "semana_fin"),
           durationWeeks: firstValue(row, "numero_semanas", "semanas"),
           relation: firstValue(row, "relacion", "relación"),
           scenario: scenarioName(row),
@@ -581,17 +820,198 @@ export default function ModalRevision({
             "max_beneficiarios_periodo",
             "estudiantes_beneficiados",
           ),
+          groupId: firstValue(
+            row,
+            "id_practica_escenario_grupo",
+            "id_grupo",
+          ),
+          group: firstValue(row, "grupo"),
+          weekStart: firstValue(row, "semana_inicio"),
+          weekEndGroup: firstValue(row, "semana_fin"),
+          groupStudents: firstValue(row, "numero_estudiantes"),
         };
-      })
-      .filter((row) => {
-        if (seen.has(row.key)) return false;
-        seen.add(row.key);
-        return true;
-      })
+      });
+    const grouped = new Map();
+    mappedRows.forEach((row) => {
+      const current = grouped.get(row.key) || [];
+      current.push(row);
+      grouped.set(row.key, current);
+    });
+    return Array.from(grouped.values())
+      .map((groupRows) => ({
+        ...groupRows[0],
+        groupRows,
+      }))
       .sort(
         (a, b) => a.period - b.period || a.subject.localeCompare(b.subject),
       );
   }, [practicas, idPrograma, escenariosData]);
+
+  const numberValue = (value) =>
+    Number(String(value ?? "").replace(",", ".").match(/-?\d+(?:\.\d+)?/)?.[0]) || 0;
+
+  const specificMetrics = (row) => {
+    const fallback = {
+      simultaneous: numberValue(row.simultaneousStudents),
+      groupsPerDay: numberValue(row.groupsPerDay),
+      maxStudentsPerDay: numberValue(row.maxStudentsPerDay),
+      groupsPerWeek: numberValue(row.groupsPerWeek),
+    };
+    const scheduleRows = schedulesForRow(row);
+    const sourceGroups = Array.isArray(row.groupRows) && row.groupRows.length
+      ? row.groupRows
+      : [row];
+    const groups = [];
+    const seenGroups = new Set();
+
+    sourceGroups.forEach((group, index) => {
+      const groupId = String(
+        group.groupId || group.group || `group-${index}`,
+      ).trim().toLowerCase();
+      const groupNumber = groupId.startsWith("group-")
+        ? ""
+        : groupFromId(groupId);
+      const groupStart = numberValue(group.weekStart);
+      const groupEnd =
+        numberValue(group.weekEndGroup || group.weekEnd) || groupStart;
+      const groupKey = [
+        groupId,
+        group.weekStart || "",
+        group.weekEndGroup || group.weekEnd || "",
+      ].join("|");
+      if (seenGroups.has(groupKey)) return;
+      seenGroups.add(groupKey);
+
+      const groupScheduleRows = scheduleRows.filter((scheduleRow) => {
+        const scheduleGroupId = String(
+          firstValue(
+            scheduleRow,
+            "id_practica_escenario_grupo",
+            "id_grupo",
+            "grupo",
+          ) || "",
+        )
+          .trim()
+          .toLowerCase();
+        const scheduleGroupNumber = groupFromId(scheduleGroupId);
+        if (groupNumber && scheduleGroupNumber) {
+          return groupNumber === scheduleGroupNumber;
+        }
+        if (scheduleGroupId && groupId && !groupId.startsWith("group-")) {
+          if (scheduleGroupId === groupId) return true;
+          if (scheduleGroupId.endsWith(groupId)) return true;
+        }
+        const scheduleStart = numberValue(
+          firstValue(scheduleRow, "semana_inicio"),
+        );
+        const scheduleEnd = numberValue(
+          firstValue(scheduleRow, "semana_fin"),
+        );
+        return Boolean(
+          groupStart &&
+            groupEnd &&
+            scheduleStart &&
+            scheduleEnd &&
+            groupStart <= scheduleEnd &&
+            groupEnd >= scheduleStart,
+        );
+      });
+      const windows = groupScheduleRows
+        .map((scheduleRow) => ({
+          start:
+            numberValue(firstValue(scheduleRow, "semana_inicio")) ||
+            numberValue(group.weekStart),
+          end:
+            numberValue(firstValue(scheduleRow, "semana_fin")) ||
+            numberValue(group.weekEndGroup || group.weekEnd),
+          schedule: parseSchedule(
+            firstValue(scheduleRow, "horario_json", "horario"),
+          ),
+        }))
+        .filter((window) => window.start > 0 && window.end >= window.start);
+      if (!windows.length) return;
+
+      const students =
+        numberValue(group.groupStudents) || numberValue(group.simultaneousStudents);
+      groups.push({ students, windows });
+    });
+
+    if (!groups.length) return fallback;
+
+    const activeFor = (group, week, day, hour) =>
+      group.windows.some(
+        (window) =>
+          week >= window.start &&
+          week <= window.end &&
+          Array.isArray(window.schedule?.[day]) &&
+          window.schedule[day].includes(hour),
+      );
+    const slots = new Set();
+    groups.forEach((group) =>
+      group.windows.forEach((window) =>
+        Object.entries(window.schedule || {}).forEach(([day, hours]) =>
+          (Array.isArray(hours) ? hours : []).forEach((hour) =>
+            slots.add(`${day}|${hour}`),
+          ),
+        ),
+      ),
+    );
+
+    let maxStudents = 0;
+    let maxGroupsPerDay = 0;
+    slots.forEach((slot) => {
+      const [day, hour] = slot.split("|");
+      const boundaries = new Set();
+      groups.forEach((group) =>
+        group.windows.forEach((window) => {
+          boundaries.add(window.start);
+          boundaries.add(window.end + 1);
+        }),
+      );
+      [...boundaries]
+        .sort((a, b) => a - b)
+        .forEach((week) => {
+          const active = groups.filter((group) =>
+            activeFor(group, week, day, hour),
+          );
+          maxGroupsPerDay = Math.max(maxGroupsPerDay, active.length);
+          maxStudents = Math.max(
+            maxStudents,
+            active.reduce((total, group) => total + group.students, 0),
+          );
+        });
+    });
+
+    const weekBoundaries = new Set();
+    groups.forEach((group) =>
+      group.windows.forEach((window) => {
+        weekBoundaries.add(window.start);
+        weekBoundaries.add(window.end + 1);
+      }),
+    );
+    let maxGroupsPerWeek = 0;
+    [...weekBoundaries]
+      .sort((a, b) => a - b)
+      .forEach((week) => {
+        const active = groups.filter((group) =>
+          group.windows.some(
+            (window) =>
+              week >= window.start && week <= window.end &&
+              Object.values(window.schedule || {}).some(
+                (hours) => Array.isArray(hours) && hours.length,
+              ),
+          ),
+        );
+        maxGroupsPerWeek = Math.max(maxGroupsPerWeek, active.length);
+      });
+
+    return {
+      simultaneous: maxStudents || fallback.simultaneous,
+      groupsPerDay: maxGroupsPerDay || fallback.groupsPerDay,
+      maxStudentsPerDay: maxStudents || fallback.maxStudentsPerDay,
+      groupsPerWeek: maxGroupsPerWeek || fallback.groupsPerWeek,
+    };
+  };
 
   const competencyRows = useMemo(() => {
     const seen = new Set();
@@ -893,21 +1313,24 @@ export default function ModalRevision({
         );
         addTable(
           REPORT_COLUMNS.specific,
-          scenarioRows.map((row) => [
-            row.period ? toRoman(row.period) : "-",
-            text(row.practice),
-            text(info.services),
-            "-",
-            "-",
-            "-",
-            text(row.simultaneousStudents),
-            text(row.groupsPerDay),
-            text(row.maxStudentsPerDay),
-            text(row.groupsPerWeek),
-            text(row.timesInPeriod),
-            text(row.beneficiaries),
-            text(row.beneficiariesPeriod),
-          ]),
+          scenarioRows.map((row) => {
+            const metrics = specificMetrics(row);
+            return [
+              row.period ? toRoman(row.period) : "-",
+              text(row.practice),
+              text(info.services),
+              "-",
+              "-",
+              "-",
+              text(metrics.simultaneous),
+              text(metrics.groupsPerDay),
+              text(metrics.maxStudentsPerDay),
+              text(metrics.groupsPerWeek),
+              text(row.timesInPeriod),
+              text(row.beneficiaries),
+              text(row.beneficiariesPeriod),
+            ];
+          }),
           { startY: y, fontSize: 5.5 },
         );
 
@@ -1093,7 +1516,7 @@ export default function ModalRevision({
                         <TableRow sx={{ backgroundColor: "#e3f2fd" }}>
                           {REPORT_COLUMNS.map.map((column) => (
                             <TableCell key={column}>
-                              <b>{column}</b>
+                              <b><ReportColumnHeader column={column} /></b>
                             </TableCell>
                           ))}
                         </TableRow>
@@ -1140,7 +1563,7 @@ export default function ModalRevision({
                       <TableRow sx={{ backgroundColor: "#e3f2fd" }}>
                         {REPORT_COLUMNS.competencies.map((column) => (
                           <TableCell key={column}>
-                            <b>{column}</b>
+                            <b><ReportColumnHeader column={column} /></b>
                           </TableCell>
                         ))}
                       </TableRow>
@@ -1192,7 +1615,7 @@ export default function ModalRevision({
                       <TableRow sx={{ backgroundColor: "#e3f2fd" }}>
                         {REPORT_COLUMNS.clinical.map((column) => (
                           <TableCell key={column}>
-                            <b>{column}</b>
+                            <b><ReportColumnHeader column={column} /></b>
                           </TableCell>
                         ))}
                       </TableRow>
@@ -1342,7 +1765,7 @@ export default function ModalRevision({
                               <TableRow sx={{ backgroundColor: "#f3e5f5" }}>
                                 {REPORT_COLUMNS.specific.map((column) => (
                                   <TableCell key={column}>
-                                    <b>{column}</b>
+                                    <b><ReportColumnHeader column={column} /></b>
                                   </TableCell>
                                 ))}
                               </TableRow>
@@ -1350,7 +1773,9 @@ export default function ModalRevision({
                             <TableBody>
                               {rows
                                 .filter((row) => row.scenarioKey === key)
-                                .map((row) => (
+                                .map((row) => {
+                                  const metrics = specificMetrics(row);
+                                  return (
                                   <TableRow key={`${row.key}-specific`} hover>
                                     <TableCell>
                                       {row.period ? toRoman(row.period) : "—"}
@@ -1363,16 +1788,16 @@ export default function ModalRevision({
                                     <TableCell>—</TableCell>
                                     <TableCell>—</TableCell>
                                     <TableCell>
-                                      {row.simultaneousStudents || "—"}
+                                      {metrics.simultaneous || "—"}
                                     </TableCell>
                                     <TableCell>
-                                      {row.groupsPerDay || "—"}
+                                      {metrics.groupsPerDay || "—"}
                                     </TableCell>
                                     <TableCell>
-                                      {row.maxStudentsPerDay || "—"}
+                                      {metrics.maxStudentsPerDay || "—"}
                                     </TableCell>
                                     <TableCell>
-                                      {row.groupsPerWeek || "—"}
+                                      {metrics.groupsPerWeek || "—"}
                                     </TableCell>
                                     <TableCell>
                                       {row.timesInPeriod || "—"}
@@ -1384,7 +1809,8 @@ export default function ModalRevision({
                                       {row.beneficiariesPeriod || "—"}
                                     </TableCell>
                                   </TableRow>
-                                ))}
+                                  );
+                                })}
                             </TableBody>
                           </Table>
                         </TableContainer>
@@ -1404,7 +1830,7 @@ export default function ModalRevision({
                               <TableRow sx={{ backgroundColor: "#f3e5f5" }}>
                                 {REPORT_COLUMNS.dedication.map((column) => (
                                   <TableCell key={column}>
-                                    <b>{column}</b>
+                                    <b><ReportColumnHeader column={column} /></b>
                                   </TableCell>
                                 ))}
                               </TableRow>
@@ -1424,7 +1850,10 @@ export default function ModalRevision({
                                         {row.practice || "—"}
                                       </TableCell>
                                       <TableCell>
-                                        {row.durationWeeks || "—"}
+                                        {durationWeeksForRow(
+                                          row,
+                                          practiceSchedules,
+                                        ) || "—"}
                                       </TableCell>
                                       <TableCell>
                                         {row.simultaneousStudents || "—"}
@@ -1451,77 +1880,77 @@ export default function ModalRevision({
                 </Accordion>
               ))
             )}
-            <Accordion>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Typography sx={{ fontWeight: 600 }}>Firmas</Typography>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Box
-                  sx={{
-                    p: 2,
-                    mb: 2,
-                    border: "1px solid #e0e0e0",
-                    borderRadius: 1,
-                    backgroundColor: "#fafafa",
-                  }}
-                >
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>
-                    Fecha de formalización del presente plan de prácticas
-                    formativas
-                  </Typography>
-                  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
-                    {["Día", "Mes", "Año"].map((label, index) => (
-                      <Box key={label} sx={{ minWidth: 90 }}>
-                        <Typography variant="caption" color="text.secondary">
-                          {label}
-                        </Typography>
-                        <Typography sx={{ fontWeight: 600 }}>
-                          {formalizationParts[index] || "—"}
-                        </Typography>
-                      </Box>
-                    ))}
-                  </Box>
-                </Box>
+          </AccordionDetails>
+        </Accordion>
 
-                {signatureSections.map((section) => (
-                  <Box
-                    key={section.title}
-                    sx={{
-                      p: 2,
-                      mb: 2,
-                      border: "1px solid #e0e0e0",
-                      borderRadius: 1,
-                    }}
-                  >
-                    <Typography sx={{ fontWeight: 700, mb: 1.5 }}>
-                      {section.title}
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+            <Typography sx={{ fontWeight: 700, color: "#1565c0" }}>
+              Firmas
+            </Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Box
+              sx={{
+                p: 2,
+                mb: 2,
+                border: "1px solid #e0e0e0",
+                borderRadius: 1,
+                backgroundColor: "#fafafa",
+              }}
+            >
+              <Typography sx={{ fontWeight: 700, mb: 1 }}>
+                Fecha de formalización del presente plan de prácticas formativas
+              </Typography>
+              <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+                {["Día", "Mes", "Año"].map((label, index) => (
+                  <Box key={label} sx={{ minWidth: 90 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {label}
                     </Typography>
-                    <Box sx={{ display: "grid", gap: 1 }}>
-                      <Box
-                        sx={{
-                          minHeight: 42,
-                          borderBottom: "1px solid #777",
-                          pt: 1,
-                        }}
-                      >
-                        <Typography variant="body2">Firma:</Typography>
-                      </Box>
-                      {Object.entries(section.data).map(([label, value]) => (
-                        <Box
-                          key={label}
-                          sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}
-                        >
-                          <Typography sx={{ fontWeight: 600 }}>
-                            {label}:
-                          </Typography>
-                          <Typography>{value || "—"}</Typography>
-                        </Box>
-                      ))}
-                    </Box>
+                    <Typography sx={{ fontWeight: 600 }}>
+                      {formalizationParts[index] || "—"}
+                    </Typography>
                   </Box>
                 ))}
-              </AccordionDetails>
-            </Accordion>
+              </Box>
+            </Box>
+
+            {signatureSections.map((section) => (
+              <Box
+                key={section.title}
+                sx={{
+                  p: 2,
+                  mb: 2,
+                  border: "1px solid #e0e0e0",
+                  borderRadius: 1,
+                }}
+              >
+                <Typography sx={{ fontWeight: 700, mb: 1.5 }}>
+                  {section.title}
+                </Typography>
+                <Box sx={{ display: "grid", gap: 1 }}>
+                  <Box
+                    sx={{
+                      minHeight: 42,
+                      borderBottom: "1px solid #777",
+                      pt: 1,
+                    }}
+                  >
+                    <Typography variant="body2">Firma:</Typography>
+                  </Box>
+                  {Object.entries(section.data).map(([label, value]) => (
+                    <Box
+                      key={label}
+                      sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}
+                    >
+                      <Typography sx={{ fontWeight: 600 }}>{label}:</Typography>
+                      <Typography>{value || "—"}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </Box>
+            ))}
           </AccordionDetails>
         </Accordion>
       </DialogContent>
@@ -1530,13 +1959,14 @@ export default function ModalRevision({
         <Box sx={{ flexGrow: 1 }} />
         <Button
           variant="outlined"
+          startIcon={<DownloadIcon />}
           onClick={generateReport}
           disabled={generatingPdf || loading}
         >
           {generatingPdf ? "Generando informe..." : "Generar informe"}
         </Button>
         <Button variant="contained" onClick={onFinish}>
-          Finalizar revisión
+          Finalizar
         </Button>
       </DialogActions>
     </Wrapper>

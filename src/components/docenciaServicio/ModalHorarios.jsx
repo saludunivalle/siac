@@ -41,12 +41,18 @@ const valueOf = (obj, ...names) => {
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]/g, "");
+      .replace(/[^a-z0-9]/g, "")
+      .replace(/pratica/g, "practica");
 
   for (const n of names) {
     const target = clean(n);
     const key = Object.keys(obj).find((k) => clean(k) === target);
-    if (key && obj[key] !== undefined && obj[key] !== null && String(obj[key]).trim() !== "") {
+    if (
+      key &&
+      obj[key] !== undefined &&
+      obj[key] !== null &&
+      String(obj[key]).trim() !== ""
+    ) {
       return obj[key];
     }
   }
@@ -54,21 +60,83 @@ const valueOf = (obj, ...names) => {
     const target = clean(n);
     if (target.length < 4) continue;
     const key = Object.keys(obj).find((k) => clean(k).includes(target));
-    if (key && obj[key] !== undefined && obj[key] !== null && String(obj[key]).trim() !== "") {
+    if (
+      key &&
+      obj[key] !== undefined &&
+      obj[key] !== null &&
+      String(obj[key]).trim() !== ""
+    ) {
       return obj[key];
     }
   }
   return "";
 };
 const number = (value) => Number(String(value || "").match(/\d+/)?.[0]) || 0;
-const periodNumber = (value) => {
-  const raw = String(value || "").trim().toUpperCase();
-  if (/^\d+$/.test(raw)) return Number(raw);
-  const roman = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12, XIII: 13, XIV: 14, XV: 15 };
-  const token = raw.split(/[\s\-_/.]+/).find((item) => roman[item] || /^\d+$/.test(item));
-  return token ? (roman[token] || Number(token)) : 0;
+const groupFromRelationId = (value) => {
+  const raw = String(value || "").trim();
+  const match = raw.match(/(?:GRUPO|GROUP)[\s_-]*(\d+)/i);
+  if (match) return match[1];
+  const trailingNumber = raw.match(/(\d+)$/);
+  return trailingNumber ? trailingNumber[1] : "";
 };
-const toRoman = (value) => ({ 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX", 10: "X", 11: "XI", 12: "XII", 13: "XIII", 14: "XIV", 15: "XV" }[Number(value)] || String(value));
+const groupFromSubject = (subject) => {
+  const direct = groupFromRelationId(subject?.id_practica_escenario_grupo);
+  if (direct) return direct;
+  const key = Object.keys(subject || {}).find((item) =>
+    String(item)
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]/g, "")
+      .includes("idpracticaescenariogrupo"),
+  );
+  return groupFromRelationId(key ? subject[key] : "");
+};
+const periodNumber = (value) => {
+  const raw = String(value || "")
+    .trim()
+    .toUpperCase();
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const roman = {
+    I: 1,
+    II: 2,
+    III: 3,
+    IV: 4,
+    V: 5,
+    VI: 6,
+    VII: 7,
+    VIII: 8,
+    IX: 9,
+    X: 10,
+    XI: 11,
+    XII: 12,
+    XIII: 13,
+    XIV: 14,
+    XV: 15,
+  };
+  const token = raw
+    .split(/[\s\-_/.]+/)
+    .find((item) => roman[item] || /^\d+$/.test(item));
+  return token ? roman[token] || Number(token) : 0;
+};
+const toRoman = (value) =>
+  ({
+    1: "I",
+    2: "II",
+    3: "III",
+    4: "IV",
+    5: "V",
+    6: "VI",
+    7: "VII",
+    8: "VIII",
+    9: "IX",
+    10: "X",
+    11: "XI",
+    12: "XII",
+    13: "XIII",
+    14: "XIV",
+    15: "XV",
+  })[Number(value)] || String(value);
 const isAnualProgram = (periodicidad, duracion) => {
   const pStr = String(periodicidad || "").toLowerCase();
   const dStr = String(duracion || "").toLowerCase();
@@ -121,7 +189,11 @@ export default function ModalHorarios({
   readOnly = false,
 }) {
   const idPrograma = valueOf(programa, "id_programa", "idPrograma", "id");
-  const periodicidad = valueOf(programa, "periodicidad", "periodicidad_admision");
+  const periodicidad = valueOf(
+    programa,
+    "periodicidad",
+    "periodicidad_admision",
+  );
   const duracion = valueOf(
     programa,
     "duracion_semestres",
@@ -196,41 +268,197 @@ export default function ModalHorarios({
         sheetName: "RESUMEN_ASIGNATURAS",
         urlEndPoint: `${URL}/docServ`,
       }),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "PRACTICA_ESCENARIO_GRUPO",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ data: [] })),
     ])
-      .then(([e, h, a, summary]) => {
+      .then(([e, h, a, summary, groupsResponse]) => {
         if (!active) return;
         const esquemas = (e.data || [])
           .filter(
-            (x) => String(valueOf(x, "id_programa", "idPrograma", "id")).trim() === String(idPrograma).trim(),
+            (x) =>
+              String(valueOf(x, "id_programa", "idPrograma", "id")).trim() ===
+              String(idPrograma).trim(),
           )
           .map((row) => {
-            let numPer = periodNumber(valueOf(row, "numero_periodo", "periodo"));
+            let numPer = periodNumber(
+              valueOf(row, "numero_periodo", "periodo"),
+            );
             if (esAnual && totalPeriodos > 0 && numPer > totalPeriodos) {
               numPer = Math.ceil(numPer / 2);
             }
             return {
               ...row,
               id: valueOf(row, "id") || row.id,
-              id_programa: valueOf(row, "id_programa", "idPrograma", "id") || row.id_programa,
+              id_programa:
+                valueOf(row, "id_programa", "idPrograma", "id") ||
+                row.id_programa,
               id_asignatura: valueOf(row, "id_asignatura") || row.id_asignatura,
-              nombre_asignatura: valueOf(row, "nombre_asignatura", "nombre de la asignatura") || row.nombre_asignatura,
-              id_practica: valueOf(row, "id_practica", "id practica") || row.id_practica || "",
-              nombre_practica: valueOf(row, "nombre_practica", "nombre de la practica") || row.nombre_practica || "",
-              id_escenario: valueOf(row, "id_escenario", "idescenario") || row.id_escenario || "",
-              nombre_escenario: valueOf(row, "nombre_escenario", "escenario") || row.nombre_escenario || "",
+              nombre_asignatura:
+                valueOf(row, "nombre_asignatura", "nombre de la asignatura") ||
+                row.nombre_asignatura,
+              id_practica:
+                valueOf(row, "id_practica", "id practica") ||
+                row.id_practica ||
+                "",
+              nombre_practica:
+                valueOf(row, "nombre_practica", "nombre de la practica") ||
+                row.nombre_practica ||
+                "",
+              id_escenario:
+                valueOf(row, "id_escenario", "idescenario") ||
+                row.id_escenario ||
+                "",
+              id_practica_escenario:
+                valueOf(row, "id_practica_escenario") ||
+                row.id_practica_escenario ||
+                "",
+              id_practica_escenario_grupo:
+                valueOf(row, "id_practica_escenario_grupo") ||
+                row.id_practica_escenario_grupo ||
+                "",
+              grupo: groupFromRelationId(
+                valueOf(row, "id_practica_escenario_grupo") ||
+                  row.id_practica_escenario_grupo,
+              ),
+              nombre_escenario:
+                valueOf(row, "nombre_escenario", "escenario") ||
+                row.nombre_escenario ||
+                "",
               numero_periodo: numPer,
             };
           });
-        const horarios = (h.data || []).filter(
-          (x) => String(valueOf(x, "id_programa")).trim() === String(idPrograma).trim(),
+        const groupRows = (groupsResponse?.data || []).filter(
+          (x) =>
+            String(valueOf(x, "id_programa")).trim() ===
+            String(idPrograma).trim(),
         );
-        setBlocks(esquemas);
+        const expandedEsquemas = esquemas.flatMap((block) => {
+          const peg =
+            valueOf(block, "id_practica_escenario_grupo") ||
+            block.id_practica_escenario_grupo ||
+            "";
+          const escId =
+            valueOf(block, "id_escenario", "idescenario") ||
+            block.id_escenario ||
+            "";
+          const relationId =
+            valueOf(block, "id_practica_escenario") ||
+            block.id_practica_escenario ||
+            (block.id_practica && escId
+              ? `${block.id_practica}-ESC-${escId}`
+              : "");
+          const relationIds = new Set(
+            [
+              relationId,
+              block.id_practica && escId
+                ? `${block.id_practica}-ESC-${escId}`
+                : "",
+            ]
+              .map((value) => String(value || "").trim())
+              .filter(Boolean),
+          );
+          // Cuando ESQUEMAS ya trae la ficha, ese valor es la fuente de
+          // verdad y no debe ser reemplazado por otra fila de grupos.
+          const matchingGroups = groupRows.filter((group) => {
+            const gPeg = String(valueOf(group, "id_practica_escenario_grupo"))
+              .trim()
+              .toLowerCase();
+            const bPeg = String(peg).trim().toLowerCase();
+            if (gPeg && bPeg && gPeg === bPeg) return true;
+
+            const gRel = String(
+              valueOf(group, "id_practica_escenario", "id_pratica_escenario"),
+            )
+              .trim()
+              .toLowerCase();
+            const gPrac = String(valueOf(group, "id_practica") || "")
+              .trim()
+              .toLowerCase();
+            const bPrac = String(block.id_practica || "")
+              .trim()
+              .toLowerCase();
+            const gEsc = String(
+              valueOf(group, "id_escenario", "idescenario") || "",
+            )
+              .trim()
+              .toLowerCase();
+            const bEsc = String(escId || block.id_escenario || "")
+              .trim()
+              .toLowerCase();
+            const gGrp = String(
+              valueOf(group, "grupo") || groupFromRelationId(gPeg),
+            ).trim();
+            const bGrp = String(block.grupo || groupFromRelationId(peg)).trim();
+
+            if (bGrp && gGrp && bGrp !== gGrp) return false;
+
+            if (
+              gRel &&
+              (relationIds.has(gRel) || gRel === relationId.toLowerCase())
+            )
+              return true;
+
+            const pracMatches =
+              (bPrac && gPrac && bPrac === gPrac) ||
+              (gRel && bPrac && gRel.startsWith(`${bPrac}-`));
+            const escMatches =
+              (bEsc && gEsc && bEsc === gEsc) ||
+              (bEsc &&
+                gRel &&
+                (gRel.endsWith(`-esc-${bEsc}`) ||
+                  gRel.includes(`-esc-${bEsc}-`)));
+
+            return Boolean(pracMatches && escMatches);
+          });
+          if (matchingGroups.length > 0) {
+            return matchingGroups.map((group) => ({
+              ...block,
+              id_escenario:
+                escId || valueOf(group, "id_escenario", "idescenario"),
+              id_practica_escenario:
+                relationId ||
+                valueOf(group, "id_practica_escenario", "id_pratica_escenario"),
+              id_practica_escenario_grupo:
+                peg || valueOf(group, "id_practica_escenario_grupo"),
+              grupo:
+                valueOf(group, "grupo") ||
+                groupFromRelationId(
+                  peg || valueOf(group, "id_practica_escenario_grupo"),
+                ) ||
+                block.grupo ||
+                "",
+            }));
+          }
+          return [
+            {
+              ...block,
+              id_escenario: escId,
+              id_practica_escenario: relationId,
+              id_practica_escenario_grupo: peg,
+              grupo:
+                block.grupo || groupFromRelationId(peg) || (escId ? "1" : ""),
+            },
+          ];
+        });
+        const horarios = (h.data || []).filter(
+          (x) =>
+            String(valueOf(x, "id_programa")).trim() ===
+            String(idPrograma).trim(),
+        );
+        setBlocks(expandedEsquemas);
         const asignaturas = (a.data || []).filter(
-          (x) => String(valueOf(x, "id_programa")).trim() === String(idPrograma).trim(),
+          (x) =>
+            String(valueOf(x, "id_programa")).trim() ===
+            String(idPrograma).trim(),
         );
         setAssignments(asignaturas);
         const summaries = (summary.data || []).filter(
-          (x) => String(valueOf(x, "id_programa")).trim() === String(idPrograma).trim(),
+          (x) =>
+            String(valueOf(x, "id_programa")).trim() ===
+            String(idPrograma).trim(),
         );
         setSavedSummaries(summaries);
         const loadedRatios = {};
@@ -253,7 +481,9 @@ export default function ModalHorarios({
         const loaded = {};
         horarios.forEach((row) => {
           try {
-            let numPerH = periodNumber(valueOf(row, "numero_periodo", "periodo"));
+            let numPerH = periodNumber(
+              valueOf(row, "numero_periodo", "periodo"),
+            );
             if (esAnual && totalPeriodos > 0 && numPerH > totalPeriodos) {
               numPerH = Math.ceil(numPerH / 2);
             }
@@ -262,11 +492,38 @@ export default function ModalHorarios({
               id: valueOf(row, "id", "id_horario") || row.id,
               id_esquema: valueOf(row, "id_esquema") || row.id_esquema,
               id_asignatura: valueOf(row, "id_asignatura") || row.id_asignatura,
+              id_practica: valueOf(row, "id_practica") || row.id_practica || "",
+              id_escenario:
+                valueOf(row, "id_escenario", "idescenario") ||
+                row.id_escenario ||
+                "",
+              id_practica_escenario:
+                valueOf(row, "id_practica_escenario") ||
+                row.id_practica_escenario ||
+                "",
+              id_practica_escenario_grupo:
+                valueOf(row, "id_practica_escenario_grupo") ||
+                row.id_practica_escenario_grupo ||
+                "",
+              grupo:
+                valueOf(row, "grupo") ||
+                groupFromRelationId(
+                  valueOf(row, "id_practica_escenario_grupo") ||
+                    row.id_practica_escenario_grupo,
+                ) ||
+                "",
               numero_periodo: numPerH,
-              horario_json: valueOf(row, "horario_json", "horario") || row.horario_json,
+              semana_inicio: valueOf(row, "semana_inicio") || row.semana_inicio,
+              semana_fin: valueOf(row, "semana_fin") || row.semana_fin,
+              horario_json:
+                valueOf(row, "horario_json", "horario") || row.horario_json,
             };
-            loaded[`${normalizedRow.id_esquema}-${normalizedRow.id_asignatura}`] = {
+            loaded[
+              `${normalizedRow.id_esquema}-${normalizedRow.id_asignatura}-${normalizedRow.id_practica || "general"}-${normalizedRow.id_escenario || "general"}-${normalizedRow.grupo || "general"}-${normalizedRow.numero_periodo}-${normalizedRow.semana_inicio}-${normalizedRow.semana_fin}`
+            ] = {
               ...normalizedRow,
+              persisted: true,
+              dirty: false,
               horario: {
                 ...emptySchedule(),
                 ...JSON.parse(normalizedRow.horario_json || "{}"),
@@ -289,7 +546,10 @@ export default function ModalHorarios({
   }, [open, idPrograma]);
 
   const periods = useMemo(() => {
-    if (Array.isArray(periodosSeleccionados) && periodosSeleccionados.length > 0) {
+    if (
+      Array.isArray(periodosSeleccionados) &&
+      periodosSeleccionados.length > 0
+    ) {
       const selectedNums = Array.from(
         new Set(
           periodosSeleccionados
@@ -300,7 +560,9 @@ export default function ModalHorarios({
               }
               return n;
             })
-            .filter((n) => n && n >= 1 && (totalPeriodos ? n <= totalPeriodos : true)),
+            .filter(
+              (n) => n && n >= 1 && (totalPeriodos ? n <= totalPeriodos : true),
+            ),
         ),
       ).sort((a, b) => a - b);
       if (selectedNums.length > 0) return selectedNums;
@@ -316,11 +578,16 @@ export default function ModalHorarios({
     const source = Array.from(
       new Map(
         blocks
-          .filter((b) => periodNumber(valueOf(b, "numero_periodo", "periodo")) === period)
+          .filter(
+            (b) =>
+              periodNumber(valueOf(b, "numero_periodo", "periodo")) === period,
+          )
           .map((b) => [
             [
               b.id_asignatura,
               b.id_practica || "",
+              b.id_escenario || "",
+              b.grupo || "",
               b.numero_fila,
               b.semana_inicio,
               b.semana_fin,
@@ -346,14 +613,15 @@ export default function ModalHorarios({
         );
         const subjects = Array.from(
           new Map(
-            active.map((subject) => [
-              String(
+            active.map((subject) => {
+              const grp = groupFromSubject(subject);
+              const key = String(
                 subject.id_practica
-                  ? `${subject.id_asignatura}-${subject.id_practica}`
+                  ? `${subject.id_asignatura}-${subject.id_practica}-${subject.id_escenario || ""}-${grp || ""}`
                   : subject.id_asignatura,
-              ),
-              subject,
-            ]),
+              );
+              return [key, { ...subject, grupo: grp }];
+            }),
           ).values(),
         );
         return {
@@ -367,86 +635,183 @@ export default function ModalHorarios({
       .filter((b) => b.subjects.length);
   };
   const keyFor = (block, subject) =>
-    `${block.id}-${subject.id_asignatura}-${subject.id_practica || subject.id || "general"}`;
+    `${block.id}-${subject.id_asignatura}-${subject.id_practica || subject.id || "general"}-${subject.id_escenario || "general"}-${subject.grupo || "general"}`;
   const toggle = (block, subject, day, hour) => {
     const key = keyFor(block, subject);
     const existing = scheduleFor(block, subject);
-    const current = existing?.horario || emptySchedule();
+    const stored = existing || schedules[key];
+    const current = stored?.horario || emptySchedule();
     const values = current[day] || [];
     const next = values.includes(hour)
       ? values.filter((x) => x !== hour)
       : [...values, hour];
     setSchedules((old) => {
-      const existingKey = Object.keys(old).find((itemKey) => old[itemKey] === existing);
+      const existingKey = Object.keys(old).find(
+        (itemKey) => old[itemKey] === stored,
+      );
       const nextSchedules = { ...old };
       if (existingKey && existingKey !== key) delete nextSchedules[existingKey];
       return {
         ...nextSchedules,
         [key]: {
-          ...(existing || old[key] || {
           ...block,
+          ...(stored || {}),
+          // El id del bloque es temporal (segment-...). Solo se conserva el
+          // id real de HORARIOS cuando la fila ya estaba persistida.
+          id: stored?.persisted ? stored.id : "",
+          persisted: Boolean(stored?.persisted),
+          dirty: true,
           id_esquema: subject.id,
           id_asignatura: subject.id_asignatura,
-          horario: emptySchedule(),
-          }),
-          ...block,
-          id_esquema: subject.id,
-          id_asignatura: subject.id_asignatura,
+          id_practica: subject.id_practica || block.id_practica || "",
+          id_escenario: subject.id_escenario || block.id_escenario || "",
+          id_practica_escenario:
+            subject.id_practica_escenario ||
+            block.id_practica_escenario ||
+            "",
+          id_practica_escenario_grupo:
+            subject.id_practica_escenario_grupo ||
+            block.id_practica_escenario_grupo ||
+            "",
+          grupo: subject.grupo || block.grupo || "",
           nombre_asignatura: subject.nombre_asignatura,
           horario: { ...current, [day]: next },
         },
       };
     });
   };
+  const scenarioKey = (item) =>
+    String(item?.id_escenario ?? "")
+      .trim()
+      .toLowerCase();
+  const practiceKey = (item) =>
+    String(item?.id_practica ?? "")
+      .trim()
+      .toLowerCase();
+  const sameResourceScope = (a, b) => {
+    const scenarioA = scenarioKey(a);
+    const scenarioB = scenarioKey(b);
+    const practiceA = practiceKey(a);
+    const practiceB = practiceKey(b);
+
+    if (scenarioA || scenarioB) {
+      // El mismo escenario puede atender prácticas distintas al mismo tiempo.
+      // El conflicto solo existe cuando escenario y práctica son los mismos.
+      return Boolean(
+        scenarioA &&
+          scenarioB &&
+          scenarioA === scenarioB &&
+          practiceA &&
+          practiceB &&
+          practiceA === practiceB,
+      );
+    }
+
+    // Las filas antiguas sin escenario conservan la regla basada en grupo.
+    return (
+      !a?.grupo ||
+      !b?.grupo ||
+      String(a.grupo).trim() === String(b.grupo).trim()
+    );
+  };
+  const weeksOverlap = (a, b) =>
+    Number(a?.semana_inicio) <= Number(b?.semana_fin) &&
+    Number(a?.semana_fin) >= Number(b?.semana_inicio);
   const hasConflict = (block, subject, day, hour) =>
     blocks.some(
       (other) =>
         String(other.id_programa) === String(idPrograma) &&
-        periodNumber(valueOf(other, "numero_periodo", "periodo")) === periodNumber(block.numero_periodo) &&
+        periodNumber(valueOf(other, "numero_periodo", "periodo")) ===
+          periodNumber(block.numero_periodo) &&
         String(other.id_asignatura) !== String(subject.id_asignatura) &&
-        Number(other.semana_inicio) <= Number(block.semana_fin) &&
-        Number(other.semana_fin) >= Number(block.semana_inicio) &&
+        sameResourceScope(subject, other) &&
+        weeksOverlap(other, block) &&
         scheduleFor(other, other)?.horario?.[day]?.includes(hour),
     );
   const scheduleFor = (block, subject) => {
     const direct = schedules[keyFor(block, subject)];
     if (direct) return direct;
-    return Object.values(schedules).find((item) =>
-      String(item.id_esquema) === String(subject.id) &&
-      String(item.id_asignatura) === String(subject.id_asignatura) &&
-      periodNumber(item.numero_periodo) === periodNumber(block.numero_periodo) &&
-      Number(item.semana_inicio) <= Number(block.semana_inicio) &&
-      Number(item.semana_fin) >= Number(block.semana_fin),
+    const normalized = (value) => String(value ?? "").trim().toLowerCase();
+    const groupForMatch = (item) =>
+      groupFromRelationId(groupFromSubject(item) || item?.grupo) ||
+      groupFromSubject(item) ||
+      item?.grupo ||
+      "";
+    const subjectRelation = normalized(subject.id_practica_escenario);
+    const subjectPractice = normalized(subject.id_practica);
+    const subjectScenario = normalized(subject.id_escenario);
+    const subjectGroup = normalized(groupForMatch(subject));
+    return Object.values(schedules).find(
+      (item) => {
+        const itemRelation = normalized(item.id_practica_escenario);
+        const itemPractice = normalized(item.id_practica);
+        const itemScenario = normalized(item.id_escenario);
+        const itemGroup = normalized(groupForMatch(item));
+        const sameSchema =
+          normalized(item.id_esquema) === normalized(subject.id);
+        const sameAssignment =
+          normalized(item.id_asignatura) === normalized(subject.id_asignatura);
+        const samePractice =
+          !subjectPractice || itemPractice === subjectPractice;
+        const sameScenario =
+          !subjectScenario || itemScenario === subjectScenario;
+        const sameGroup = !subjectGroup || itemGroup === subjectGroup;
+        const sameRelation =
+          !subjectRelation || itemRelation === subjectRelation;
+
+        return (
+          sameSchema &&
+          sameAssignment &&
+          samePractice &&
+          sameScenario &&
+          sameGroup &&
+          sameRelation &&
+        periodNumber(item.numero_periodo) ===
+          periodNumber(block.numero_periodo) &&
+        Number(item.semana_inicio) <= Number(block.semana_inicio) &&
+        Number(item.semana_fin) >= Number(block.semana_fin)
+        );
+      },
+    );
+  };
+  const ratioForSubject = (subject) => {
+    const assignment = assignments.find(
+      (item) =>
+        String(item.id_asignatura ?? "") === String(subject.id_asignatura) ||
+        String(item.id ?? "") === String(subject.id_asignatura),
+    );
+    const keys = [
+      subject.id_asignatura,
+      assignment?.id_asignatura,
+      assignment?.id,
+    ]
+      .filter((value) => String(value ?? "").trim() !== "")
+      .map((value) => String(value));
+    return (
+      keys.map((key) => ratios[key]).find(Boolean) ||
+      assignment?.horas_independientes_opcion ||
+      "1:1"
     );
   };
   const statsFor = (block, subject) => {
-    const horario =
-      scheduleFor(block, subject)?.horario || emptySchedule();
+    const horario = scheduleFor(block, subject)?.horario || emptySchedule();
     const horasSemana = Object.values(horario).reduce(
       (total, hours) => total + hours.length,
       0,
     );
     const semanas = Number(block.semana_fin) - Number(block.semana_inicio) + 1;
-    const assignment = assignments.find(
-      (item) =>
-        String(
-          [item.id, item.id_asignatura].find(
-            (value) => String(value ?? "").trim() !== "",
-          ),
-        ) === String(subject.id_asignatura),
-    );
-    const ratio =
-      ratios[String(subject.id_asignatura)] ||
-      assignment?.horas_independientes_opcion ||
-      "1:1";
+    const ratio = ratioForSubject(subject);
     const [base, independent] = ratio.split(":").map(Number);
     const horasIndependientes = horasSemana * (independent / base);
     const totalHorasHorario = horasSemana * semanas;
-    const totalHorasGlobales = totalHorasHorario + horasIndependientes;
+    const horasIndependientesTotal = horasIndependientes * semanas;
+    const totalHorasGlobales = totalHorasHorario + horasIndependientesTotal;
     return {
       horasSemana,
+      semanas,
       totalHorasHorario,
       horasIndependientes,
+      horasIndependientesTotal,
       totalHorasGlobales,
       creditos: totalHorasGlobales / 48,
       ratio,
@@ -454,10 +819,49 @@ export default function ModalHorarios({
   };
   const totalHorasPeriodoFor = (period, subject) =>
     blocksFor(period).reduce((total, block) => {
-      if (!block.subjects?.some(
-        (item) => String(item.id_asignatura) === String(subject.id_asignatura),
-      )) return total;
-      return total + statsFor(block, subject).totalHorasGlobales;
+      const matchingSubjects = (block.subjects || []).filter(
+        (item) =>
+          (String(item.id_asignatura || "").trim() &&
+            String(item.id_asignatura || "").trim() ===
+              String(subject.id_asignatura || "").trim()) ||
+          String(item.nombre_asignatura || "")
+            .trim()
+            .toLowerCase() ===
+            String(subject.nombre_asignatura || "")
+              .trim()
+              .toLowerCase(),
+      );
+      return (
+        total +
+        matchingSubjects.reduce(
+          (subTotal, sub) => subTotal + statsFor(block, sub).totalHorasGlobales,
+          0,
+        )
+      );
+    }, 0);
+
+  const totalHorasIndependientesPeriodoFor = (period, subject) =>
+    blocksFor(period).reduce((total, block) => {
+      const matchingSubjects = (block.subjects || []).filter(
+        (item) =>
+          (String(item.id_asignatura || "").trim() &&
+            String(item.id_asignatura || "").trim() ===
+              String(subject.id_asignatura || "").trim()) ||
+          String(item.nombre_asignatura || "")
+            .trim()
+            .toLowerCase() ===
+            String(subject.nombre_asignatura || "")
+              .trim()
+              .toLowerCase(),
+      );
+      return (
+        total +
+        matchingSubjects.reduce(
+          (subTotal, sub) =>
+            subTotal + statsFor(block, sub).horasIndependientesTotal,
+          0,
+        )
+      );
     }, 0);
 
   const subjectsCountForPeriod = (period) => {
@@ -468,86 +872,128 @@ export default function ModalHorarios({
         numPer = Math.ceil(numPer / 2);
       }
       if (numPer !== period) return;
-      const key = String(
-        [item.id_asignatura, item.id].find((v) => String(v ?? "").trim() !== "") ||
-          valueOf(item, "nombre_asignatura", "nombre de la asignatura") ||
-          "",
-      )
-        .trim()
-        .toLowerCase();
-      if (key) uniqueSubjects.add(key);
+      const name =
+        valueOf(item, "nombre_asignatura", "nombre de la asignatura") ||
+        item.id_asignatura ||
+        item.id;
+      if (name) uniqueSubjects.add(String(name).trim().toLowerCase());
     });
     blocks.forEach((b) => {
-      if (periodNumber(valueOf(b, "numero_periodo", "periodo")) !== period) return;
-      const key = String(b.id_asignatura || b.nombre_asignatura || "")
-        .trim()
-        .toLowerCase();
-      if (key) uniqueSubjects.add(key);
+      if (periodNumber(valueOf(b, "numero_periodo", "periodo")) !== period)
+        return;
+      const name =
+        b.nombre_asignatura ||
+        valueOf(b, "nombre_asignatura") ||
+        b.id_asignatura;
+      if (name) uniqueSubjects.add(String(name).trim().toLowerCase());
     });
     return uniqueSubjects.size;
   };
 
-  const truncatePracticeName = (name) => {
-    const cleanName = String(name || "").trim();
-    const words = cleanName.split(/\s+/).filter(Boolean);
-    if (words.length <= 5) return cleanName;
-    const keepCount = Math.min(5, Math.ceil(words.length / 2));
-    return `${words.slice(0, keepCount).join(" ")}...`;
+  // Cada ficha debe identificarse por todos sus datos de contexto. Usar solo
+  // asignatura/práctica hacía que dos grupos o escenarios pudieran colisionar
+  // y, además, impedía recuperar la ficha seleccionada para editar su horario.
+  const subjectKey = (subject) =>
+    [
+      subject?.id_asignatura || "",
+      subject?.id_practica || "",
+      subject?.id_escenario || "",
+      subject?.grupo || "",
+    ].join("-");
+
+  const subjectLabel = (subject, compact = false) => {
+    const practice = String(subject?.nombre_practica || "").trim();
+    const scenario = String(subject?.nombre_escenario || "").trim();
+    const group = groupFromSubject(subject);
+    const assignment = String(subject?.nombre_asignatura || "").trim();
+    const fullLabel = [
+      group ? `GRUPO ${group}` : "",
+      practice || assignment,
+      scenario,
+    ]
+      .filter(Boolean)
+      .join(" - ");
+
+    if (!compact) return fullLabel;
+    const words = fullLabel.split(/\s+/).filter(Boolean);
+    return words.length > 7 ? `${words.slice(0, 7).join(" ")}...` : fullLabel;
   };
 
   const isSameSubjectOrPractice = (a, b) => {
     if (!a || !b) return false;
-    if (a.id_practica || b.id_practica) {
-      return (
-        String(a.id_asignatura) === String(b.id_asignatura) &&
-        String(a.id_practica || "") === String(b.id_practica || "")
-      );
+    const sameAsig =
+      String(a.id_asignatura || "").trim() ===
+      String(b.id_asignatura || "").trim();
+    const samePrac =
+      String(a.id_practica || "").trim() === String(b.id_practica || "").trim();
+    const sameEsc =
+      String(a.id_escenario || "").trim() ===
+      String(b.id_escenario || "").trim();
+    const sameGrp =
+      String(a.grupo || "").trim() === String(b.grupo || "").trim();
+    if (a.id_practica || b.id_practica || a.id_escenario || b.id_escenario) {
+      return sameAsig && samePrac && sameEsc && sameGrp;
     }
-    return String(a.id_asignatura) === String(b.id_asignatura);
+    return sameAsig && sameGrp;
   };
   const save = async () => {
     if (readOnly) {
       setSaving(true);
       try {
-        const getAssignmentId = (item) => [item.id, item.id_asignatura].find(
-          (value) => String(value ?? "").trim() !== "",
-        );
+        const getAssignmentId = (item) =>
+          [item.id, item.id_asignatura].find(
+            (value) => String(value ?? "").trim() !== "",
+          );
         const editedAssignments = assignments.filter((item) => {
           const assignmentId = String(getAssignmentId(item));
-          return ["beneficiados", "relacion", "grupo", "estudiantes"]
-            .some((field) => Object.prototype.hasOwnProperty.call(benefitData, `${assignmentId}-${field}`));
+          return ["beneficiados", "relacion", "grupo", "estudiantes"].some(
+            (field) =>
+              Object.prototype.hasOwnProperty.call(
+                benefitData,
+                `${assignmentId}-${field}`,
+              ),
+          );
         });
-        const results = await Promise.all(editedAssignments.map((item) => {
-          const assignmentId = getAssignmentId(item);
-          const value = (field) => benefitData[`${assignmentId}-${field}`] ?? item[
-            { beneficiados: "estudiantes_beneficiados", estudiantes: "numero_estudiantes" }[field] || field
-          ] ?? "";
-          return fetchPostGeneral({
-            dataSend: {
-              updateData: [
-                assignmentId,
-                item.id_programa,
-                item.periodicidad,
-                item.duracion,
-                item.total_periodos,
-                item.numero_periodo,
-                item.nombre_periodo,
-                item.semanas_periodo,
-                item.nombre_asignatura,
-                item.numero_semanas,
-                item.horas_independientes_opcion || "1:1",
-                value("beneficiados"),
-                value("relacion"),
-                value("grupo"),
-                value("estudiantes"),
-              ],
-              id: assignmentId,
-            },
-            sheetName: "ASIGNATURAS",
-            urlEndPoint: `${URL}/updatePractice`,
-          });
-        }));
-        if (results.some((result) => !result?.status)) throw new Error("benefit-save");
+        const results = await Promise.all(
+          editedAssignments.map((item) => {
+            const assignmentId = getAssignmentId(item);
+            const value = (field) =>
+              benefitData[`${assignmentId}-${field}`] ??
+              item[
+                {
+                  beneficiados: "estudiantes_beneficiados",
+                  estudiantes: "numero_estudiantes",
+                }[field] || field
+              ] ??
+              "";
+            return fetchPostGeneral({
+              dataSend: {
+                updateData: [
+                  assignmentId,
+                  item.id_programa,
+                  item.periodicidad,
+                  item.duracion,
+                  item.total_periodos,
+                  item.numero_periodo,
+                  item.nombre_periodo,
+                  item.semanas_periodo,
+                  item.nombre_asignatura,
+                  item.numero_semanas,
+                  item.horas_independientes_opcion || "1:1",
+                  value("beneficiados"),
+                  value("relacion"),
+                  value("grupo"),
+                  value("estudiantes"),
+                ],
+                id: assignmentId,
+              },
+              sheetName: "ASIGNATURAS",
+              urlEndPoint: `${URL}/updatePractice`,
+            });
+          }),
+        );
+        if (results.some((result) => !result?.status))
+          throw new Error("benefit-save");
         clearCache("/docServ");
         if (!esUltimoPeriodo) {
           setTab((current) => current + 1);
@@ -565,64 +1011,100 @@ export default function ModalHorarios({
     setError("");
     setSaving(true);
     try {
-      const scheduleRows = Object.values(schedules)
-        .filter((x) =>
-          Object.values(x.horario || {}).some((items) => items.length),
-        )
-        .map((x) => ({
-          ...x,
-          row: [
-            x.id ||
-              `${idPrograma}-${x.id_asignatura}-${x.numero_periodo}-${x.semana_inicio}-${Date.now()}`,
-            idPrograma,
-            x.id_esquema,
-            x.id_asignatura,
-            periodicidad,
-            totalPeriodos,
-            x.numero_periodo,
-            x.semana_inicio,
-            x.semana_fin,
-            Number(x.semana_fin) - Number(x.semana_inicio) + 1,
-            JSON.stringify(x.horario),
-            x.id_practica || "",
-            x.nombre_practica || "",
-            x.id_escenario || "",
-            x.nombre_escenario || "",
-          ],
-        }));
-      const existingScheduleRows = scheduleRows.filter((x) => String(x.id ?? "").trim());
-      const newScheduleRows = scheduleRows.filter((x) => !String(x.id ?? "").trim());
-      const failedUpdates = [];
-      await Promise.all(
-        existingScheduleRows.map(async (item) => {
-          try {
-            const response = await fetchPostGeneral({
-              dataSend: { updateData: item.row, id: String(item.id).trim() },
-              sheetName: "HORARIOS",
-              urlEndPoint: `${URL}/updatePractice`,
-            });
-            if (!response?.status) throw Error();
-          } catch {
-            // Algunas filas históricas no tienen un ID válido en la primera
-            // columna. En ese caso se conservan como una nueva fila.
-            failedUpdates.push({
-              ...item,
-              row: [
-                `${idPrograma}-${item.id_asignatura}-${item.numero_periodo}-${item.semana_inicio}-${Date.now()}`,
-                ...item.row.slice(1),
-              ],
-            });
-          }
-        }),
+      const scheduleRows = Object.entries(schedules)
+        .filter(([, x]) => {
+          const hasHours = Object.values(x.horario || {}).some(
+            (items) => items.length,
+          );
+          // Una fila persistida puede necesitar actualizarse a horario vacío
+          // cuando el usuario desmarca todas sus horas. Una ficha nueva sin
+          // horas no debe generar ningún registro.
+          return hasHours || (x.persisted && x.dirty);
+        })
+        .map(([scheduleKey, x]) => {
+          const persistedId = x.persisted ? String(x.id || "").trim() : "";
+          const generatedId =
+            `HOR-${idPrograma}-${x.id_esquema || x.id_asignatura}-${x.numero_periodo}-${x.semana_inicio}-${x.semana_fin}`;
+          return {
+            scheduleKey,
+            ...x,
+            persistedId,
+            row: [
+              persistedId || generatedId,
+              idPrograma,
+              x.id_esquema,
+              x.id_asignatura,
+              periodicidad,
+              totalPeriodos,
+              x.numero_periodo,
+              x.semana_inicio,
+              x.semana_fin,
+              Number(x.semana_fin) - Number(x.semana_inicio) + 1,
+              JSON.stringify(x.horario),
+              x.id_practica || "",
+              x.nombre_practica || "",
+              x.id_escenario || "",
+              x.nombre_escenario || "",
+              x.id_practica_escenario ||
+                (x.id_practica && x.id_escenario
+                  ? `${x.id_practica}-ESC-${x.id_escenario}`
+                  : ""),
+              x.id_practica_escenario_grupo ||
+                (x.id_practica && x.id_escenario && x.grupo
+                  ? `${x.id_practica}-ESC-${x.id_escenario}-GRUPO-${x.grupo}`
+                  : ""),
+              x.grupo || "",
+              x.grupo ? `Grupo ${x.grupo}` : "",
+            ],
+          };
+        });
+      const existingScheduleRows = scheduleRows.filter((x) =>
+        x.persistedId,
       );
-      const rowsToInsert = [...newScheduleRows, ...failedUpdates];
-      if (rowsToInsert.length) {
+      const newScheduleRows = scheduleRows.filter(
+        (x) => !x.persistedId,
+      );
+      const updateResults = await Promise.all(
+        existingScheduleRows.map((item) =>
+          fetchPostGeneral({
+            dataSend: {
+              updateData: item.row,
+              id: item.persistedId,
+            },
+            sheetName: "HORARIOS",
+            urlEndPoint: `${URL}/updatePractice`,
+          }),
+        ),
+      );
+      if (updateResults.some((response) => !response?.status)) {
+        throw new Error("schedule-update-failed");
+      }
+
+      // Solo las fichas realmente nuevas se insertan. Si una fila ya tenía
+      // ID y el backend no la encuentra, el guardado falla; nunca se convierte
+      // esa actualización en un registro nuevo.
+      if (newScheduleRows.length) {
         const response = await fetchPostGeneral({
-          dataSend: { insertData: rowsToInsert.map((x) => x.row) },
+          dataSend: { insertData: newScheduleRows.map((x) => x.row) },
           sheetName: "HORARIOS",
           urlEndPoint: `${URL}/sendDocServ`,
         });
         if (!response?.status) throw Error();
+
+        setSchedules((current) => {
+          const next = { ...current };
+          newScheduleRows.forEach((item) => {
+            if (next[item.scheduleKey]) {
+              next[item.scheduleKey] = {
+                ...next[item.scheduleKey],
+                id: item.row[0],
+                persisted: true,
+                dirty: false,
+              };
+            }
+          });
+          return next;
+        });
       }
       const summaryMap = new Map();
       periods.forEach((period) => {
@@ -633,6 +1115,8 @@ export default function ModalHorarios({
             const key = `${subject.id_asignatura}-${block.numero_periodo}`;
             const current = summaryMap.get(key) || {
               horasSemana: 0,
+              horasIndependientesSemana: 0,
+              horasIndependientesTotal: 0,
               totalHorasHorario: 0,
               totalHorasGlobales: 0,
               subject,
@@ -640,6 +1124,8 @@ export default function ModalHorarios({
               ratio: stats.ratio,
             };
             current.horasSemana += stats.horasSemana;
+            current.horasIndependientesSemana += stats.horasIndependientes;
+            current.horasIndependientesTotal += stats.horasIndependientesTotal;
             current.totalHorasHorario += stats.totalHorasHorario;
             current.totalHorasGlobales += stats.totalHorasGlobales;
             summaryMap.set(key, current);
@@ -649,9 +1135,15 @@ export default function ModalHorarios({
       const summaryRows = [...summaryMap.entries()].map(([, item]) => {
         const existing = savedSummaries.find(
           (row) =>
-            [row.id_asignatura, row.numero_periodo].join("|") ===
-            [item.subject.id_asignatura, item.periodo].join("|"),
+            String(valueOf(row, "id_asignatura")).trim() ===
+              String(item.subject.id_asignatura).trim() &&
+            periodNumber(valueOf(row, "numero_periodo", "periodo")) ===
+              periodNumber(item.periodo),
         );
+        const existingId = String(existing?.id || "").trim();
+        const summaryId =
+          existingId ||
+          `RES-${idPrograma}-${item.subject.id_asignatura}-${item.periodo}`;
         const values = [
           idPrograma,
           item.subject.id_asignatura,
@@ -659,39 +1151,29 @@ export default function ModalHorarios({
           item.horasSemana,
           item.totalHorasHorario,
           item.totalHorasGlobales,
-          item.totalHorasGlobales - item.totalHorasHorario,
+          item.horasIndependientesSemana,
           item.totalHorasGlobales / 48,
           item.ratio,
           item.totalHorasGlobales,
+          item.horasIndependientesTotal,
         ];
-        return { id: existing?.id, values };
+        return { id: summaryId, existingId, values };
       });
       await Promise.all(
-        summaryRows
-          .filter((item) => item.id)
-          .map(async (item) => {
-            const response = await fetchPostGeneral({
-              dataSend: {
-                updateData: [String(item.id).trim(), ...item.values],
-                id: String(item.id).trim(),
-              },
-              sheetName: "RESUMEN_ASIGNATURAS",
-              urlEndPoint: `${URL}/updatePractice`,
-            });
-            if (!response?.status) throw Error();
-          }),
+        summaryRows.map(async (item) => {
+          const response = await fetchPostGeneral({
+            dataSend: {
+              row: [item.id, ...item.values],
+              id_programa: idPrograma,
+              id_asignatura: item.values[1],
+              numero_periodo: item.values[2],
+            },
+            sheetName: "RESUMEN_ASIGNATURAS",
+            urlEndPoint: `${URL}/upsertResumenAsignatura`,
+          });
+          if (!response?.status) throw Error();
+        }),
       );
-      const newSummaryRows = summaryRows
-        .filter((item) => !item.id)
-        .map((item) => item.values);
-      if (newSummaryRows.length) {
-        const response = await fetchPostGeneral({
-          dataSend: { insertData: newSummaryRows },
-          sheetName: "RESUMEN_ASIGNATURAS",
-          urlEndPoint: `${URL}/sendDocServ`,
-        });
-        if (!response?.status) throw Error();
-      }
       // Persistir la proporción elegida en ASIGNATURAS. Algunas filas usan
       // id y otras id_asignatura como primera columna, por eso se soportan
       // ambos identificadores.
@@ -758,7 +1240,15 @@ export default function ModalHorarios({
 
   const Wrapper = embedded ? Box : Dialog;
   const wrapperProps = embedded
-    ? { sx: { width: "100%", boxSizing: "border-box", border: "1px solid #e0e0e0", borderRadius: 2, overflow: "hidden" } }
+    ? {
+        sx: {
+          width: "100%",
+          boxSizing: "border-box",
+          border: "1px solid #e0e0e0",
+          borderRadius: 2,
+          overflow: "hidden",
+        },
+      }
     : { open, onClose, fullWidth: true, maxWidth: "lg" };
 
   return (
@@ -817,12 +1307,9 @@ export default function ModalHorarios({
 
               const getSelectedSubjectForBlock = (block) => {
                 const key = getSelectorKey(block);
-                return block.subjects.find((s) => {
-                  const sKey = s.id_practica
-                    ? `${s.id_asignatura}-${s.id_practica}`
-                    : String(s.id_asignatura);
-                  return sKey === String(selected[key]);
-                });
+                return block.subjects.find(
+                  (s) => subjectKey(s) === String(selected[key]),
+                );
               };
 
               const activeIndex = periodBlocks.findIndex((block, idx) => {
@@ -841,7 +1328,13 @@ export default function ModalHorarios({
                 : null;
 
               return (
-                <Box sx={{ display: "flex", flexDirection: "column", width: "100%" }}>
+                <Box
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    width: "100%",
+                  }}
+                >
                   {/* Barra horizontal de ciclos con ancho proporcional al número de semanas */}
                   <Box
                     onClick={(event) => event.stopPropagation()}
@@ -850,9 +1343,11 @@ export default function ModalHorarios({
                       alignItems: "stretch",
                       gap: 1,
                       mt: 2,
-                      mb: activeBlock ? 1.5 : 0,
+                      mb: 0,
                       width: "100%",
                       order: 1,
+                      borderBottomLeftRadius: activeBlock ? 0 : undefined,
+                      borderBottomRightRadius: activeBlock ? 0 : undefined,
                     }}
                   >
                     {periodBlocks.map((block, blockIndex) => {
@@ -878,7 +1373,11 @@ export default function ModalHorarios({
                       const headerTooltip = `Ciclo ${blockIndex + 1}: ${durationWeeks} semanas · Total horas del ciclo: ${cycleTotalHours}`;
 
                       return (
-                        <Tooltip key={`${block.semana_inicio}-${block.semana_fin}`} title={headerTooltip} arrow>
+                        <Tooltip
+                          key={`${block.semana_inicio}-${block.semana_fin}`}
+                          title={headerTooltip}
+                          arrow
+                        >
                           <Box
                             role="button"
                             tabIndex={0}
@@ -908,8 +1407,12 @@ export default function ModalHorarios({
                               py: 1.25,
                               borderRadius: 1,
                               border: "1px solid",
-                              borderColor: isExpanded ? "primary.main" : "#d0d7de",
-                              backgroundColor: isExpanded ? "#eef6ff" : "#ffffff",
+                              borderColor: isExpanded
+                                ? "primary.main"
+                                : "#d0d7de",
+                              backgroundColor: isExpanded
+                                ? "#eef6ff"
+                                : "#ffffff",
                               boxShadow: isExpanded
                                 ? "0 2px 6px rgba(25, 118, 210, 0.14)"
                                 : "0 1px 2px rgba(0, 0, 0, 0.05)",
@@ -922,7 +1425,9 @@ export default function ModalHorarios({
                               transition: "all 0.2s ease",
                               "&:hover": {
                                 borderColor: "primary.main",
-                                backgroundColor: isExpanded ? "#e3f0ff" : "#f8fafc",
+                                backgroundColor: isExpanded
+                                  ? "#e3f0ff"
+                                  : "#f8fafc",
                               },
                             }}
                           >
@@ -946,7 +1451,9 @@ export default function ModalHorarios({
                                   whiteSpace: "nowrap",
                                   overflow: "hidden",
                                   textOverflow: "ellipsis",
-                                  color: isExpanded ? "primary.dark" : "text.primary",
+                                  color: isExpanded
+                                    ? "primary.dark"
+                                    : "text.primary",
                                 }}
                               >
                                 Ciclo {blockIndex + 1}: {durationWeeks} semanas
@@ -965,7 +1472,10 @@ export default function ModalHorarios({
                                 Total horas del ciclo:{" "}
                                 <Box
                                   component="span"
-                                  sx={{ color: "text.primary", fontWeight: 700 }}
+                                  sx={{
+                                    color: "text.primary",
+                                    fontWeight: 700,
+                                  }}
                                 >
                                   {cycleTotalHours}
                                 </Box>
@@ -974,8 +1484,12 @@ export default function ModalHorarios({
                             <ExpandMoreIcon
                               sx={{
                                 flexShrink: 0,
-                                color: isExpanded ? "primary.main" : "action.active",
-                                transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)",
+                                color: isExpanded
+                                  ? "primary.main"
+                                  : "action.active",
+                                transform: isExpanded
+                                  ? "rotate(180deg)"
+                                  : "rotate(0deg)",
                                 transition: "transform 0.2s ease",
                               }}
                             />
@@ -988,30 +1502,96 @@ export default function ModalHorarios({
                   {/* Resumen global y del período: no depende del ciclo desplegado */}
                   {(() => {
                     const periodSubjects = [];
+                    // 1. Extraer asignaturas presentes en los bloques del período
                     periodBlocks.forEach((block) => {
                       (block.subjects || []).forEach((item) => {
+                        const asigName = String(item.nombre_asignatura || "")
+                          .trim()
+                          .toLowerCase();
+                        const asigId = String(item.id_asignatura || "").trim();
                         if (
-                          !periodSubjects.some((existing) =>
-                            isSameSubjectOrPractice(existing, item),
-                          )
+                          !periodSubjects.some((existing) => {
+                            const exName = String(
+                              existing.nombre_asignatura || "",
+                            )
+                              .trim()
+                              .toLowerCase();
+                            const exId = String(
+                              existing.id_asignatura || "",
+                            ).trim();
+                            return (
+                              (asigId && exId && asigId === exId) ||
+                              (asigName && exName && asigName === exName)
+                            );
+                          })
                         ) {
                           periodSubjects.push(item);
                         }
                       });
                     });
 
+                    // 2. Incluir asignaturas del período que no tengan bloque aún
+                    const currentPeriodNum = periods[tab] || 1;
+                    assignments.forEach((asig) => {
+                      let numPer = periodNumber(
+                        valueOf(asig, "numero_periodo", "periodo"),
+                      );
+                      if (
+                        esAnual &&
+                        totalPeriodos > 0 &&
+                        numPer > totalPeriodos
+                      ) {
+                        numPer = Math.ceil(numPer / 2);
+                      }
+                      if (numPer !== currentPeriodNum) return;
+
+                      const asigName = String(
+                        valueOf(
+                          asig,
+                          "nombre_asignatura",
+                          "nombre de la asignatura",
+                        ) ||
+                          asig.nombre_asignatura ||
+                          "",
+                      )
+                        .trim()
+                        .toLowerCase();
+                      const asigId = String(
+                        asig.id_asignatura || asig.id || "",
+                      ).trim();
+                      if (
+                        !periodSubjects.some((existing) => {
+                          const exName = String(
+                            existing.nombre_asignatura || "",
+                          )
+                            .trim()
+                            .toLowerCase();
+                          const exId = String(
+                            existing.id_asignatura || "",
+                          ).trim();
+                          return (
+                            (asigId && exId && asigId === exId) ||
+                            (asigName && exName && asigName === exName)
+                          );
+                        })
+                      ) {
+                        periodSubjects.push({
+                          ...asig,
+                          id_asignatura: asigId,
+                          nombre_asignatura:
+                            valueOf(
+                              asig,
+                              "nombre_asignatura",
+                              "nombre de la asignatura",
+                            ) || asig.nombre_asignatura,
+                          numero_periodo: numPer,
+                        });
+                      }
+                    });
+
                     const totalGlobalFor = (item) =>
                       periods.reduce(
-                        (total, periodNumberValue) =>
-                          total +
-                          blocksFor(periodNumberValue).reduce((periodTotal, block) => {
-                            const blockSubject = (block.subjects || []).find((candidate) =>
-                              isSameSubjectOrPractice(candidate, item),
-                            );
-                            return blockSubject
-                              ? periodTotal + statsFor(block, blockSubject).totalHorasGlobales
-                              : periodTotal;
-                          }, 0),
+                        (total, p) => total + totalHorasPeriodoFor(p, item),
                         0,
                       );
 
@@ -1020,7 +1600,7 @@ export default function ModalHorarios({
                         sx={{
                           mt: 1.5,
                           mb: 1.5,
-                          order: 3,
+                          order: 0,
                           p: 1.5,
                           border: "1px solid #c5cae9",
                           borderRadius: 1.5,
@@ -1031,7 +1611,8 @@ export default function ModalHorarios({
                           variant="subtitle2"
                           sx={{ fontWeight: 700, color: "#283593", mb: 1 }}
                         >
-                          Resumen de asignaturas del período {toRoman(periods[tab] || 1)}
+                          Resumen de asignaturas del período{" "}
+                          {toRoman(periods[tab] || 1)}
                         </Typography>
                         <Stack spacing={1}>
                           {periodSubjects.map((item) => {
@@ -1039,21 +1620,19 @@ export default function ModalHorarios({
                               periods[tab] || 1,
                               item,
                             );
+                            const independentPeriodHours =
+                              totalHorasIndependientesPeriodoFor(
+                                periods[tab] || 1,
+                                item,
+                              );
                             const globalHours = totalGlobalFor(item);
-                            const ratio =
-                              ratios[String(item.id_asignatura)] ||
-                              assignments.find(
-                                (assignment) =>
-                                  String(
-                                    [assignment.id, assignment.id_asignatura].find(
-                                      (value) => String(value ?? "").trim() !== "",
-                                    ),
-                                  ) === String(item.id_asignatura),
-                              )?.horas_independientes_opcion || "1:1";
+                            const ratio = ratioForSubject(item);
                             const label = item.nombre_asignatura;
                             return (
                               <Box
-                                key={`${item.id_asignatura}-${item.id_practica || "general"}`}
+                                key={String(
+                                  item.id_asignatura || item.nombre_asignatura,
+                                )}
                                 sx={{
                                   display: "flex",
                                   alignItems: "center",
@@ -1065,12 +1644,29 @@ export default function ModalHorarios({
                                   border: "1px solid #e0e3f5",
                                 }}
                               >
-                                <Typography sx={{ flex: 1, minWidth: 220, fontWeight: 600 }}>
+                                <Typography
+                                  sx={{
+                                    flex: 1,
+                                    minWidth: 220,
+                                    fontWeight: 600,
+                                  }}
+                                >
                                   {label}
                                 </Typography>
-                                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                                  <Typography variant="body2">Relación:</Typography>
-                                  <FormControl size="small" sx={{ minWidth: 70 }}>
+                                <Box
+                                  sx={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 0.5,
+                                  }}
+                                >
+                                  <Typography variant="body2">
+                                    Relación:
+                                  </Typography>
+                                  <FormControl
+                                    size="small"
+                                    sx={{ minWidth: 70 }}
+                                  >
                                     <Select
                                       value={ratio}
                                       disabled={readOnly}
@@ -1078,7 +1674,8 @@ export default function ModalHorarios({
                                       onChange={(event) =>
                                         setRatios((old) => ({
                                           ...old,
-                                          [String(item.id_asignatura)]: event.target.value,
+                                          [String(item.id_asignatura)]:
+                                            event.target.value,
                                         }))
                                       }
                                     >
@@ -1097,7 +1694,12 @@ export default function ModalHorarios({
                                   Horas globales: <b>{globalHours}</b>
                                 </Typography>
                                 <Typography variant="body2">
-                                  Créditos: <b>{(periodHours / 48).toFixed(2)}</b>
+                                  Horas independientes del período:{" "}
+                                  <b>{independentPeriodHours}</b>
+                                </Typography>
+                                <Typography variant="body2">
+                                  Créditos:{" "}
+                                  <b>{(periodHours / 48).toFixed(2)}</b>
                                 </Typography>
                               </Box>
                             );
@@ -1118,6 +1720,9 @@ export default function ModalHorarios({
                         p: 2,
                         border: "1px solid #d0d7de",
                         borderRadius: 1,
+                        borderTopLeftRadius: 0,
+                        borderTopRightRadius: 0,
+                        borderTop: activeBlock ? "none" : "1px solid #d0d7de",
                         backgroundColor: "#ffffff",
                         boxShadow: "0 1px 3px rgba(0, 0, 0, 0.08)",
                       }}
@@ -1129,21 +1734,11 @@ export default function ModalHorarios({
                         sx={{ mb: 2 }}
                       >
                         {activeBlock.subjects.map((s) => {
-                          const sKey = s.id_practica
-                            ? `${s.id_asignatura}-${s.id_practica}`
-                            : String(s.id_asignatura);
+                          const sKey = subjectKey(s);
                           const isSelected =
-                            subject &&
-                            (s.id_practica
-                              ? String(subject.id_practica) === String(s.id_practica) &&
-                                String(subject.id_asignatura) === String(s.id_asignatura)
-                              : String(subject.id_asignatura) === String(s.id_asignatura));
-                          const buttonLabel = s.nombre_practica
-                            ? `${s.nombre_asignatura}: ${s.nombre_practica} ${s.nombre_escenario ? `(${s.nombre_escenario})` : ""}`.trim()
-                            : s.nombre_asignatura;
-                          const shortButtonLabel = s.nombre_practica
-                            ? `${s.nombre_asignatura}: ${truncatePracticeName(s.nombre_practica)}${s.nombre_escenario ? ` (${s.nombre_escenario})` : ""}`
-                            : s.nombre_asignatura;
+                            Boolean(subject) && subjectKey(subject) === sKey;
+                          const buttonLabel = subjectLabel(s);
+                          const shortButtonLabel = subjectLabel(s, true);
                           return (
                             <Tooltip key={sKey} title={buttonLabel} arrow>
                               <Button
@@ -1159,7 +1754,9 @@ export default function ModalHorarios({
                                 sx={{
                                   color: "#fff",
                                   opacity: subject && !isSelected ? 0.28 : 1,
-                                  transform: isSelected ? "scale(1.04)" : "scale(1)",
+                                  transform: isSelected
+                                    ? "scale(1.04)"
+                                    : "scale(1)",
                                   position: "relative",
                                   zIndex: isSelected ? 1 : 0,
                                   backgroundColor: colorFor(s),
@@ -1169,7 +1766,8 @@ export default function ModalHorarios({
                                   boxShadow: isSelected
                                     ? "0 0 0 3px rgba(0, 0, 0, 0.28), 0 4px 10px rgba(0, 0, 0, 0.22)"
                                     : "none",
-                                  transition: "opacity 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease",
+                                  transition:
+                                    "opacity 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease",
                                   "&:hover": {
                                     backgroundColor: colorFor(s),
                                   },
@@ -1231,7 +1829,10 @@ export default function ModalHorarios({
                                   >
                                     Relación horas indep.:
                                   </Typography>
-                                  <FormControl size="small" sx={{ minWidth: 70 }}>
+                                  <FormControl
+                                    size="small"
+                                    sx={{ minWidth: 70 }}
+                                  >
                                     <Select
                                       value={stats.ratio}
                                       disabled={readOnly}
@@ -1337,7 +1938,8 @@ export default function ModalHorarios({
                                               "Estudiantes beneficiados",
                                             relacion: "Relación",
                                             grupo: "Grupo",
-                                            estudiantes: "Número de estudiantes",
+                                            estudiantes:
+                                              "Número de estudiantes",
                                           }[field]
                                         }
                                         sx={{
@@ -1368,7 +1970,8 @@ export default function ModalHorarios({
                                               "Estudiantes beneficiados",
                                             relacion: "Relación",
                                             grupo: "Grupo",
-                                            estudiantes: "Número de estudiantes",
+                                            estudiantes:
+                                              "Número de estudiantes",
                                           }[field]
                                         }
                                         value={
@@ -1434,15 +2037,28 @@ export default function ModalHorarios({
                                 {hour}
                               </Typography>
                               {DAYS.map((day) => {
-                                const occupiedBy = activeBlock.subjects.find((s) =>
-                                  (scheduleFor(activeBlock, s)?.horario?.[day] || []).includes(hour),
+                                const occupiedBy = activeBlock.subjects.find(
+                                  (s) =>
+                                    (
+                                      scheduleFor(activeBlock, s)?.horario?.[
+                                        day
+                                      ] || []
+                                    ).includes(hour),
                                 );
                                 const occupiedByOther = Boolean(
                                   occupiedBy &&
-                                    subject &&
-                                    !isSameSubjectOrPractice(occupiedBy, subject),
+                                  subject &&
+                                  !isSameSubjectOrPractice(occupiedBy, subject) &&
+                                  sameResourceScope(occupiedBy, subject),
                                 );
-                                const checked = Boolean(occupiedBy);
+                                const checked = Boolean(
+                                  subject
+                                    ? (
+                                        scheduleFor(activeBlock, subject)
+                                          ?.horario?.[day] || []
+                                      ).includes(hour)
+                                    : occupiedBy,
+                                );
                                 const editable = Boolean(subject);
                                 return (
                                   <FormControlLabel
@@ -1455,10 +2071,20 @@ export default function ModalHorarios({
                                           readOnly ||
                                           !editable ||
                                           occupiedByOther ||
-                                          hasConflict(activeBlock, subject, day, hour)
+                                          hasConflict(
+                                            activeBlock,
+                                            subject,
+                                            day,
+                                            hour,
+                                          )
                                         }
                                         onChange={() =>
-                                          toggle(activeBlock, subject, day, hour)
+                                          toggle(
+                                            activeBlock,
+                                            subject,
+                                            day,
+                                            hour,
+                                          )
                                         }
                                         sx={
                                           occupiedByOther
@@ -1491,7 +2117,8 @@ export default function ModalHorarios({
                                         subject && occupiedBy && occupiedByOther
                                           ? "saturate(0.55)"
                                           : "none",
-                                      transition: "opacity 0.2s ease, filter 0.2s ease",
+                                      transition:
+                                        "opacity 0.2s ease, filter 0.2s ease",
                                       "& .MuiCheckbox-root": { p: 0.25 },
                                     }}
                                   />
@@ -1515,12 +2142,17 @@ export default function ModalHorarios({
         </Button>
         <Box sx={{ flexGrow: 1 }} />
         <Button onClick={onClose}>Cancelar</Button>
-        <Button variant="contained" onClick={save} disabled={saving || loading}>
+        <Button
+          variant="contained"
+          onClick={save}
+          disabled={saving || loading}
+          sx={{ textTransform: "none" }}
+        >
           {saving
             ? "Guardando..."
             : esUltimoPeriodo
-              ? "Guardar y continuar"
-              : "Guardar y continuar con el siguiente periodo"}
+              ? "Continuar a Revisión"
+              : "Continuar (siguiente periodo)"}
         </Button>
       </DialogActions>
     </Wrapper>
