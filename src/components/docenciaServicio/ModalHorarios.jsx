@@ -634,6 +634,34 @@ export default function ModalHorarios({
       })
       .filter((b) => b.subjects.length);
   };
+  const cycleKey = (block) =>
+    block.id || `${block.numero_periodo}-${block.semana_inicio}`;
+
+  const currentPeriodBlocks = blocksFor(periods[tab] || 1);
+  const currentCycleIndex = currentPeriodBlocks.findIndex((block, index) => {
+    const key = cycleKey(block);
+    return expandedSchedule === null
+      ? index === 0
+      : expandedSchedule === key;
+  });
+  const effectiveCycleIndex = currentCycleIndex >= 0 ? currentCycleIndex : 0;
+  const hasNextCycle =
+    currentPeriodBlocks.length > 0 &&
+    effectiveCycleIndex < currentPeriodBlocks.length - 1;
+  const advanceAfterSave = () => {
+    if (hasNextCycle) {
+      setExpandedSchedule(
+        cycleKey(currentPeriodBlocks[effectiveCycleIndex + 1]),
+      );
+      return false;
+    }
+    if (!esUltimoPeriodo) {
+      setExpandedSchedule(null);
+      setTab((current) => current + 1);
+      return false;
+    }
+    return true;
+  };
   const keyFor = (block, subject) =>
     `${block.id}-${subject.id_asignatura}-${subject.id_practica || subject.id || "general"}-${subject.id_escenario || "general"}-${subject.grupo || "general"}`;
   const toggle = (block, subject, day, hour) => {
@@ -995,10 +1023,7 @@ export default function ModalHorarios({
         if (results.some((result) => !result?.status))
           throw new Error("benefit-save");
         clearCache("/docServ");
-        if (!esUltimoPeriodo) {
-          setTab((current) => current + 1);
-          return;
-        }
+        if (!advanceAfterSave()) return;
         onSaved?.(benefitData);
         if (!embedded) onClose?.();
       } catch {
@@ -1225,10 +1250,7 @@ export default function ModalHorarios({
           );
         }
       clearCache("/docServ");
-      if (!esUltimoPeriodo) {
-        setTab((current) => current + 1);
-        return;
-      }
+      if (!advanceAfterSave()) return;
       onSaved?.();
       if (!embedded) onClose?.();
     } catch {
@@ -2150,9 +2172,11 @@ export default function ModalHorarios({
         >
           {saving
             ? "Guardando..."
-            : esUltimoPeriodo
-              ? "Continuar a Revisión"
-              : "Continuar (siguiente periodo)"}
+            : hasNextCycle
+              ? "Continuar (siguiente ciclo)"
+              : esUltimoPeriodo
+                ? "Continuar a Revisión"
+                : "Continuar (siguiente periodo)"}
         </Button>
       </DialogActions>
     </Wrapper>

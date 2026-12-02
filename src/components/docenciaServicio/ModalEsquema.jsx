@@ -1185,21 +1185,6 @@ export default function ModalEsquema({
   const blocksFor = (p) =>
     blocks.filter((x) => Number(x.numero_periodo) === Number(p));
 
-  const removeBlock = (blockToRemove) => {
-    setBlocks((old) =>
-      old.filter(
-        (b) =>
-          b !== blockToRemove &&
-          b.localId !== blockToRemove.localId &&
-          !(
-            b.id &&
-            blockToRemove.id &&
-            String(b.id) === String(blockToRemove.id)
-          ),
-      ),
-    );
-  };
-
   const isSubjectMatch = (block, subject) => {
     if (!block || !subject) return false;
     if (
@@ -1825,11 +1810,23 @@ export default function ModalEsquema({
                                 const isLastWeek =
                                   Boolean(b) &&
                                   weekNum === Number(b.semana_fin);
-                                const blockLabel = b
-                                  ? `${b.nombre_practica || b.nombre_asignatura}${
-                                      b.nombre_escenario ? ` - ${b.nombre_escenario}` : ""
-                                    }${b.grupo ? ` (G${b.grupo})` : ""}`
+                                const isFirstWeek =
+                                  Boolean(b) &&
+                                  weekNum === Number(b.semana_inicio);
+                                const fullBlockLabel = b
+                                  ? `${b.nombre_escenario || "Escenario"}${
+                                      b.grupo ? ` (G${b.grupo})` : ""
+                                    }`
                                   : "";
+                                const blockLabel =
+                                  fullBlockLabel.split(/\s+/).filter(Boolean)
+                                    .length > 6
+                                    ? `${fullBlockLabel
+                                        .split(/\s+/)
+                                        .filter(Boolean)
+                                        .slice(0, 6)
+                                        .join(" ")}...`
+                                    : fullBlockLabel;
                                 const fullTitle = b
                                   ? `${b.nombre_practica || b.nombre_asignatura}${
                                       b.nombre_escenario ? ` (${b.nombre_escenario})` : ""
@@ -1875,10 +1872,27 @@ export default function ModalEsquema({
                                     sx={{
                                       minHeight: 46,
                                       borderTop:
-                                        lineIdx === 1
-                                          ? "1px solid #bbb"
-                                          : "1px dashed #d0d7de",
-                                      borderLeft: "1px solid #eee",
+                                        b
+                                          ? "1px solid rgba(55, 71, 79, 0.7)"
+                                          : lineIdx === 1
+                                            ? "1px solid #bbb"
+                                            : "1px dashed #d0d7de",
+                                      borderBottom: b
+                                        ? "1px solid rgba(55, 71, 79, 0.7)"
+                                        : "none",
+                                      borderLeft: isFirstWeek
+                                        ? "1px solid rgba(55, 71, 79, 0.7)"
+                                        : "1px solid #eee",
+                                      borderRight: isLastWeek
+                                        ? "1px solid rgba(55, 71, 79, 0.7)"
+                                        : "none",
+                                      borderRadius: b
+                                        ? `${isFirstWeek ? 8 : 0}px ${
+                                            isLastWeek ? 8 : 0
+                                          }px ${isLastWeek ? 8 : 0}px ${
+                                            isFirstWeek ? 8 : 0
+                                          }px`
+                                        : 0,
                                       backgroundColor: b
                                         ? getBlockColor(b, s)
                                         : "transparent",
@@ -1904,44 +1918,6 @@ export default function ModalEsquema({
                                       },
                                     }}
                                   >
-                                    {isLastWeek && (
-                                      <Box
-                                        component="span"
-                                        onMouseDown={(e) => e.stopPropagation()}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          removeBlock(b);
-                                        }}
-                                        title="Quitar de la línea"
-                                        sx={{
-                                          position: "absolute",
-                                          top: 2,
-                                          right: 2,
-                                          zIndex: 4,
-                                          cursor: "pointer",
-                                          fontWeight: "bold",
-                                          fontSize: 11,
-                                          lineHeight: 1,
-                                          color: "#333",
-                                          backgroundColor:
-                                            "rgba(255,255,255,0.9)",
-                                          border: "1px solid rgba(0,0,0,0.2)",
-                                          borderRadius: "50%",
-                                          width: 15,
-                                          height: 15,
-                                          display: "inline-flex",
-                                          alignItems: "center",
-                                          justifyContent: "center",
-                                          "&:hover": {
-                                            backgroundColor: "#ffebee",
-                                            color: "error.main",
-                                            borderColor: "error.main",
-                                          },
-                                        }}
-                                      >
-                                        ×
-                                      </Box>
-                                    )}
                                     {middle && (
                                       <Box
                                         sx={{
@@ -1950,7 +1926,8 @@ export default function ModalEsquema({
                                           justifyContent: "center",
                                           mt: isLastWeek ? 1.25 : 0,
                                           px: 0.5,
-                                          maxWidth: "100%",
+                                          width: "max-content",
+                                          maxWidth: "none",
                                           backgroundColor:
                                             "rgba(255,255,255,0.92)",
                                           borderRadius: 1,
@@ -1965,7 +1942,7 @@ export default function ModalEsquema({
                                             fontSize: 10,
                                             fontWeight: 700,
                                             color: "#111",
-                                            overflow: "hidden",
+                                            overflow: "visible",
                                             textOverflow: "ellipsis",
                                             whiteSpace: "nowrap",
                                           }}
