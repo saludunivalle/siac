@@ -45,7 +45,7 @@ import ModalEsquema from "./docenciaServicio/ModalEsquema";
 import ModalHorarios from "./docenciaServicio/ModalHorarios";
 import ModalRevision from "./docenciaServicio/ModalRevision";
 
-const DocenciaServicio = () => {
+const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -61,7 +61,6 @@ const DocenciaServicio = () => {
   const [practicasData, setPracticasData] = useState([]);
   const [periodosFromPracticas, setPeriodosFromPracticas] = useState(null); // null = no cargado, [] = sin datos para programa
   const [escuelasUnicas, setEscuelasUnicas] = useState([]);
-  const [programasUnicos, setProgramasUnicos] = useState([]);
 
   // Estados para filtros
   const [filtroEscuela, setFiltroEscuela] = useState("");
@@ -183,6 +182,7 @@ const DocenciaServicio = () => {
     coordinacion_telefono: "",
     coordinacion_correo: "",
     seguimiento_evaluacion: "",
+    estado_aprobacion: "",
   };
 
   const WIZARD_STORAGE_KEY = "siac-docencia-servicio-wizard";
@@ -221,6 +221,7 @@ const DocenciaServicio = () => {
   });
   const [touchedAnexoFields, setTouchedAnexoFields] = useState({});
   const [asignaturasConfiguradas, setAsignaturasConfiguradas] = useState([]);
+  const [modoDetalleListo, setModoDetalleListo] = useState(!soloLectura);
   const [anexoDirty, setAnexoDirty] = useState(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(WIZARD_STORAGE_KEY) || "null");
@@ -242,6 +243,16 @@ const DocenciaServicio = () => {
   const programaSeleccionado = programasData.find(
     (programa) => programa["programa académico"] === filtroPrograma,
   );
+  const programasFiltradosPorEscuela = programasData
+    .filter(
+      (programa) =>
+        !filtroEscuela ||
+        String(programa.escuela || "").trim() === filtroEscuela,
+    )
+    .map((programa) => String(programa["programa académico"] || "").trim())
+    .filter(Boolean)
+    .filter((programa, index, programas) => programas.indexOf(programa) === index)
+    .sort();
 
   // Estados para el formulario de escenarios de práctica y documentos
   const initialDocEscenarioState = {
@@ -328,17 +339,6 @@ const DocenciaServicio = () => {
           ),
         ].sort();
         setEscuelasUnicas(escuelas);
-
-        // Extraer programas únicos (la columna "Programa Académico" se normaliza a "programa académico")
-        const programasAcademicos = [
-          ...new Set(
-            programas
-              .map((p) => p["programa académico"])
-              .filter((p) => p && p.trim() !== "")
-              .map((p) => p.trim()), // Eliminar espacios extra
-          ),
-        ].sort();
-        setProgramasUnicos(programasAcademicos);
 
         return programas;
       } else {
@@ -727,6 +727,7 @@ const DocenciaServicio = () => {
         anexos,
         docEscenarios,
         programas,
+        filtroEscuela,
         filtroPrograma,
         filtroEscenario,
         escenarios,
@@ -1074,6 +1075,7 @@ const DocenciaServicio = () => {
     anexos,
     docEscenarios,
     programas,
+    filtroEscuela,
     filtroPrograma,
     filtroEscenario,
     escenarios,
@@ -1086,9 +1088,16 @@ const DocenciaServicio = () => {
     }
 
     // Filtrar programas por programa académico si hay filtro
-    const programasFiltrados = filtroPrograma
-      ? programas.filter((p) => p["programa académico"] === filtroPrograma)
+    const programasDeEscuela = filtroEscuela
+      ? programas.filter(
+          (programa) => String(programa.escuela || "").trim() === filtroEscuela,
+        )
       : programas;
+    const programasFiltrados = filtroPrograma
+      ? programasDeEscuela.filter(
+          (programa) => programa["programa académico"] === filtroPrograma,
+        )
+      : programasDeEscuela;
 
     // Inicializar cada programa académico con un objeto que contenga anexos técnicos y documentos de escenario
     const programasParaMostrar = filtroPrograma
@@ -1523,6 +1532,26 @@ const DocenciaServicio = () => {
   const getAnexoId = (anexo) =>
     anexo?.id || anexo?.ID || anexo?.id_anexo || anexo?.ID_ANEXO || "";
 
+  const anexoEstaAprobado = (anexo) =>
+    /^(aprobado|aprobada|si|sí|true)$/i.test(
+      String(anexo?.estado_aprobacion || anexo?.aprobado || "").trim(),
+    );
+
+  useEffect(() => {
+    if (!soloLectura || !programaInicial || !anexos.length || !programasData.length) return;
+    const idPrograma = programaInicial.id_programa || programaInicial.id || programaInicial.ID;
+    const programa = programasData.find(
+      (item) => String(item.id_programa || item.id || item.ID) === String(idPrograma),
+    );
+    const anexo = getAnexoForProgram(idPrograma);
+    if (programa && anexo && anexoEstaAprobado(anexo)) {
+      handleProgramaChange(null, programa);
+      setShowAnexoForm(true);
+      setWizardStep(5);
+    }
+    setModoDetalleListo(true);
+  }, [soloLectura, programaInicial, anexos, programasData]);
+
   const toInputDate = (value) => {
     const text = String(value || "").trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
@@ -1650,6 +1679,9 @@ const DocenciaServicio = () => {
       cierre: existingAnexo ? existingAnexo.cierre || "" : "",
       observaciones: existingAnexo ? existingAnexo.observaciones || "" : "",
       seguimiento_evaluacion: existingAnexo ? existingAnexo.seguimiento_evaluacion || "" : "",
+      estado_aprobacion: existingAnexo
+        ? existingAnexo.estado_aprobacion || existingAnexo.aprobado || ""
+        : "",
       planes:
         Array.isArray(existingAnexo?.planes) && existingAnexo.planes.length > 0
           ? existingAnexo.planes
@@ -2222,6 +2254,7 @@ const DocenciaServicio = () => {
           anexo.coordinacion_telefono || "", // AL (37): coordinacion_telefono
           anexo.coordinacion_correo || "", // AM (38): coordinacion_correo
           anexo.seguimiento_evaluacion || "", // AN (39): seguimiento_evaluacion
+          anexo.estado_aprobacion || "", // AO (40): estado_aprobacion
         ],
       ];
 
@@ -2324,7 +2357,7 @@ const DocenciaServicio = () => {
   };
 
   // Manejar el envío del formulario de anexos
-  const handleAnexoFormSubmit = async (e, finalize = true) => {
+  const handleAnexoFormSubmit = async (e, finalize = true, approvalStatus = "") => {
     e.preventDefault();
     try {
       console.log(
@@ -2446,6 +2479,7 @@ const DocenciaServicio = () => {
         coordinacion_telefono: anexoFormData.coordinacion_telefono,
         coordinacion_correo: anexoFormData.coordinacion_correo,
         seguimiento_evaluacion: anexoFormData.seguimiento_evaluacion || "",
+        estado_aprobacion: approvalStatus || anexoFormData.estado_aprobacion || "",
       };
 
       console.log("Datos del nuevo anexo a enviar:", nuevoAnexo);
@@ -3865,6 +3899,7 @@ const DocenciaServicio = () => {
     };
 
     const goNext = async () => {
+      if (soloLectura || anexoEstaAprobado(anexoFormData)) return;
       if (wizardStep === 0 && !anexoFormData.programaSeleccionado) {
         alert("Selecciona el programa académico para continuar.");
         return;
@@ -3890,7 +3925,7 @@ const DocenciaServicio = () => {
       setWizardStep((step) => Math.min(step + 1, steps.length - 1));
     };
     const handleStepSelect = async (targetStep) => {
-      if (targetStep === wizardStep) return;
+      if (targetStep === wizardStep || soloLectura || anexoEstaAprobado(anexoFormData)) return;
       if (targetStep >= 2 && !anexoFormData.programaSeleccionado) {
         alert("Selecciona el programa académico para continuar.");
         return;
@@ -3925,6 +3960,22 @@ const DocenciaServicio = () => {
         return;
       }
       return handleAnexoFormSubmit({ preventDefault: () => {} });
+    };
+
+    const approve = async () => {
+      const saved = await handleAnexoFormSubmit(
+        { preventDefault: () => {} },
+        false,
+        "Aprobado",
+      );
+      if (!saved) return;
+      setAnexoFormData(initialAnexoFormData);
+      setPeriodosFromPracticas(null);
+      setShowAnexoForm(false);
+      setAnexoDirty(false);
+      sessionStorage.removeItem(WIZARD_STORAGE_KEY);
+      setWizardStep(0);
+      setReloadAnexos((value) => !value);
     };
 
     return (
@@ -3967,6 +4018,7 @@ const DocenciaServicio = () => {
               fetchPracticas();
               setWizardStep(3);
             }}
+            readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
           />
         )}
         {wizardStep === 3 && (
@@ -3981,6 +4033,7 @@ const DocenciaServicio = () => {
             onClose={() => navigate("/docencia-servicio")}
             onBack={() => setWizardStep(2)}
             onSaved={() => setWizardStep(4)}
+            readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
           />
         )}
         {wizardStep === 4 && (
@@ -3988,11 +4041,13 @@ const DocenciaServicio = () => {
             open
             embedded
             programa={programaWizard}
+            asignaturasData={asignaturasConfiguradas}
             escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
             periodosSeleccionados={anexoFormData.periodos_pract_formativas}
             onClose={() => navigate("/docencia-servicio")}
             onBack={() => setWizardStep(3)}
           onSaved={() => setWizardStep(5)}
+          readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
           />
         )}
       {wizardStep === 5 && (
@@ -4010,9 +4065,11 @@ const DocenciaServicio = () => {
           }}
           onBack={() => setWizardStep(4)}
           onFinish={finish}
+          onApprove={approve}
+          readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
         />
       )}
-        {(wizardStep === 0 || wizardStep === 1) && (
+        {!soloLectura && !anexoEstaAprobado(anexoFormData) && (wizardStep === 0 || wizardStep === 1) && (
           <Box sx={{ display: "flex", justifyContent: "space-between", mt: 2 }}>
             <Button disabled={wizardStep === 0} onClick={() => setWizardStep((step) => step - 1)}>Atrás</Button>
             <Button variant="contained" onClick={goNext}>
@@ -4515,8 +4572,18 @@ const DocenciaServicio = () => {
             mb: 6,
           }}
         >
-          {isVistaAnexo ? (
-            renderConvenioWizard()
+          {isVistaAnexo || soloLectura ? (
+            soloLectura && !anexoEstaAprobado(anexoFormData) ? (
+              modoDetalleListo ? (
+                <Typography sx={{ textAlign: "center", mt: 4 }}>
+                  Este programa no tiene un anexo técnico de Docencia Servicio aprobado.
+                </Typography>
+              ) : (
+                <Box sx={{ display: "flex", justifyContent: "center", mt: 6 }}>
+                  <CircularProgress />
+                </Box>
+              )
+            ) : renderConvenioWizard()
           ) : isVistaEscenario ? (
             <Box sx={{ mb: 4 }}>
               <Box
@@ -4577,7 +4644,7 @@ const DocenciaServicio = () => {
               </Typography>
 
               <Grid container spacing={2} alignItems="center">
-                {/* Selector de tipo de vista con 3 botones */}
+                {/* Selector de tipo de vista */}
                 <Grid item xs={12} md={tipoVista === "escenario" ? 5 : 4}>
                   <ButtonGroup
                     fullWidth
@@ -4607,15 +4674,6 @@ const DocenciaServicio = () => {
                     </Button>
                     <Button
                       variant={
-                        tipoVista === "escuela" ? "contained" : "outlined"
-                      }
-                      onClick={() => handleTipoVistaChange("escuela")}
-                      color="primary"
-                    >
-                      Escuelas
-                    </Button>
-                    <Button
-                      variant={
                         tipoVista === "programa" ? "contained" : "outlined"
                       }
                       onClick={() => handleTipoVistaChange("programa")}
@@ -4627,24 +4685,26 @@ const DocenciaServicio = () => {
                 </Grid>
 
                 {/* Barra de búsqueda inteligente por nombre, código, municipio o programa */}
-                <Grid item xs={12} md={tipoVista === "escenario" ? 7 : 4}>
-                  <TextField
-                    size="small"
-                    label="Buscar"
-                    placeholder="Buscar por nombre, código, municipio o programa..."
-                    value={filtroEscenario}
-                    onChange={(e) => setFiltroEscenario(e.target.value)}
-                    fullWidth
-                    sx={{
-                      "& .MuiOutlinedInput-root": {
-                        height: "40px",
-                      },
-                    }}
-                  />
-                </Grid>
+                {tipoVista === "escenario" && (
+                  <Grid item xs={12} md={7}>
+                    <TextField
+                      size="small"
+                      label="Buscar"
+                      placeholder="Buscar por nombre, código, municipio o programa..."
+                      value={filtroEscenario}
+                      onChange={(e) => setFiltroEscenario(e.target.value)}
+                      fullWidth
+                      sx={{
+                        "& .MuiOutlinedInput-root": {
+                          height: "40px",
+                        },
+                      }}
+                    />
+                  </Grid>
+                )}
 
                 {/* Filtro por escuela */}
-                {tipoVista === "escuela" && (
+                {tipoVista === "programa" && (
                   <Grid item xs={12} md={4}>
                     <Autocomplete
                       size="small"
@@ -4653,9 +4713,10 @@ const DocenciaServicio = () => {
                         option === "" ? "Todas las escuelas" : option
                       }
                       value={filtroEscuela}
-                      onChange={(event, newValue) =>
-                        setFiltroEscuela(newValue || "")
-                      }
+                      onChange={(event, newValue) => {
+                        setFiltroEscuela(newValue || "");
+                        setFiltroPrograma("");
+                      }}
                       filterOptions={(options, params) => {
                         const filtered = options.filter(
                           (option) =>
@@ -4703,7 +4764,7 @@ const DocenciaServicio = () => {
                   <Grid item xs={12} md={4}>
                     <Autocomplete
                       size="small"
-                      options={["", ...programasUnicos]} // Incluir opción vacía para "Todos los programas"
+                      options={["", ...programasFiltradosPorEscuela]} // Incluir opción vacía para "Todos los programas"
                       getOptionLabel={(option) =>
                         option === "" ? "Todos los programas" : option
                       }

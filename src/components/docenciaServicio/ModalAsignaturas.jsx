@@ -519,9 +519,7 @@ const normalizePractice = (row) => {
   const hasScenarioRelation = Boolean(
     String(readColumn(row, "id_practica_escenario") || "").trim(),
   );
-  const loadedScenarios = Array.isArray(row?.escenarios)
-    ? row.escenarios
-    : [];
+  const loadedScenarios = Array.isArray(row?.escenarios) ? row.escenarios : [];
   const escenarios = loadedScenarios.length
     ? loadedScenarios.map((scenario, scenarioIndex) => ({
         ...createScenarioModel(
@@ -779,13 +777,25 @@ export default function ModalAsignaturas({
           // con el escenario correspondiente cuando está disponible.
           const scenarioRowsFromGroups = groupRows.map((group) => {
             const groupRelation = String(
-              readColumn(group, "id_practica_escenario", "id_pratica_escenario") || "",
-            ).trim().toLowerCase();
+              readColumn(
+                group,
+                "id_practica_escenario",
+                "id_pratica_escenario",
+              ) || "",
+            )
+              .trim()
+              .toLowerCase();
             const relatedScenario = scenarioRows.find(
               (scenario) =>
                 String(
-                  readColumn(scenario, "id_practica_escenario", "id_pratica_escenario") || "",
-                ).trim().toLowerCase() === groupRelation,
+                  readColumn(
+                    scenario,
+                    "id_practica_escenario",
+                    "id_pratica_escenario",
+                  ) || "",
+                )
+                  .trim()
+                  .toLowerCase() === groupRelation,
             );
             return { ...group, ...(relatedScenario || {}) };
           });
@@ -794,60 +804,99 @@ export default function ModalAsignaturas({
           const expandedPracticas = persistedScenarioRows.length
             ? persistedScenarioRows.map((scenario) => {
                 const scenarioPracticeVal = String(
-                  readColumn(scenario, "id_practica", "ID Práctica", "id") || "",
-                ).trim().toLowerCase();
+                  readColumn(scenario, "id_practica", "ID Práctica", "id") ||
+                    "",
+                )
+                  .trim()
+                  .toLowerCase();
                 const base =
-                  (practicasList || []).find(
-                    (practice) => {
-                      const pCode = String(
-                        readColumn(practice, "ID Práctica", "id_practica") || "",
-                      ).trim().toLowerCase();
-                      const pId = String(
-                        readColumn(practice, "id", "ID") || "",
-                      ).trim().toLowerCase();
-                      return (
-                        (pCode && pCode === scenarioPracticeVal) ||
-                        (pId && pId === scenarioPracticeVal)
-                      );
-                    },
-                  ) || {};
+                  (practicasList || []).find((practice) => {
+                    const pCode = String(
+                      readColumn(practice, "ID Práctica", "id_practica") || "",
+                    )
+                      .trim()
+                      .toLowerCase();
+                    const pId = String(readColumn(practice, "id", "ID") || "")
+                      .trim()
+                      .toLowerCase();
+                    return (
+                      (pCode && pCode === scenarioPracticeVal) ||
+                      (pId && pId === scenarioPracticeVal)
+                    );
+                  }) || {};
                 const scenarioRelation = String(
-                  readColumn(scenario, "id_practica_escenario", "id_pratica_escenario") || "",
-                ).trim().toLowerCase();
+                  readColumn(
+                    scenario,
+                    "id_practica_escenario",
+                    "id_pratica_escenario",
+                  ) || "",
+                )
+                  .trim()
+                  .toLowerCase();
                 const scenarioPracticeId = String(
                   readColumn(scenario, "id_practica") || "",
-                ).trim().toLowerCase();
+                )
+                  .trim()
+                  .toLowerCase();
                 const scenarioId = String(
-                  readColumn(scenario, "id_escenario", "ID Escenario", "idescenario") || "",
-                ).trim().toLowerCase();
+                  readColumn(
+                    scenario,
+                    "id_escenario",
+                    "ID Escenario",
+                    "idescenario",
+                  ) || "",
+                )
+                  .trim()
+                  .toLowerCase();
                 const groups = groupRows.filter((item) => {
                   const groupRelation = String(
-                    readColumn(item, "id_practica_escenario", "id_pratica_escenario") || "",
-                  ).trim().toLowerCase();
+                    readColumn(
+                      item,
+                      "id_practica_escenario",
+                      "id_pratica_escenario",
+                    ) || "",
+                  )
+                    .trim()
+                    .toLowerCase();
                   const groupId = String(
                     readColumn(item, "id_practica_escenario_grupo") || "",
-                  ).trim().toLowerCase();
+                  )
+                    .trim()
+                    .toLowerCase();
                   const groupPracticeId = String(
                     readColumn(item, "id_practica") || "",
-                  ).trim().toLowerCase();
+                  )
+                    .trim()
+                    .toLowerCase();
                   const groupEscenarioId = String(
-                    readColumn(item, "id_escenario", "ID Escenario", "idescenario") || "",
-                  ).trim().toLowerCase();
+                    readColumn(
+                      item,
+                      "id_escenario",
+                      "ID Escenario",
+                      "idescenario",
+                    ) || "",
+                  )
+                    .trim()
+                    .toLowerCase();
                   const basePracCode = String(
                     readColumn(base, "ID Práctica", "id_practica") || "",
-                  ).trim().toLowerCase();
-                  const basePracId = String(
-                    readColumn(base, "id") || "",
-                  ).trim().toLowerCase();
+                  )
+                    .trim()
+                    .toLowerCase();
+                  const basePracId = String(readColumn(base, "id") || "")
+                    .trim()
+                    .toLowerCase();
 
                   return (
                     (scenarioRelation && groupRelation === scenarioRelation) ||
-                    (scenarioRelation && groupId.startsWith(`${scenarioRelation}-`)) ||
+                    (scenarioRelation &&
+                      groupId.startsWith(`${scenarioRelation}-`)) ||
                     ((groupPracticeId === scenarioPracticeId ||
                       groupPracticeId === basePracCode ||
                       groupPracticeId === basePracId) &&
                       ((scenarioId && groupEscenarioId === scenarioId) ||
-                        (scenarioId && groupId.includes(`-esc-${scenarioId}-`))))
+                        (scenarioId &&
+                          groupId.includes(`-esc-${scenarioId}-`))))
                   );
                 });
                 const firstGroup = groups[0] || null;
@@ -876,23 +925,17 @@ export default function ModalAsignaturas({
                     "institucion",
                   ),
                   grupos: groups.map((group, groupIndex) => ({
-                    localId: `loaded-group-${readColumn(
-                      group,
-                      "id_practica_escenario_grupo",
-                    ) || groupIndex}`,
-                    id_grupo: readColumn(
-                      group,
-                      "id_practica_escenario_grupo",
-                    ),
+                    localId: `loaded-group-${
+                      readColumn(group, "id_practica_escenario_grupo") ||
+                      groupIndex
+                    }`,
+                    id_grupo: readColumn(group, "id_practica_escenario_grupo"),
                     id_practica_escenario_grupo: readColumn(
                       group,
                       "id_practica_escenario_grupo",
                     ),
                     grupo: readColumn(group, "grupo"),
-                    numero_estudiantes: readColumn(
-                      group,
-                      "numero_estudiantes",
-                    ),
+                    numero_estudiantes: readColumn(group, "numero_estudiantes"),
                     relacion: readColumn(group, "relacion", "relación"),
                     estudiantes_beneficiados: readColumn(
                       group,
@@ -945,7 +988,9 @@ export default function ModalAsignaturas({
             setEscenarios((current) => {
               const options = [...(current || [])];
               loadedScenarioOptions.forEach((loaded) => {
-                if (!options.some((item) => String(item.id) === String(loaded.id))) {
+                if (
+                  !options.some((item) => String(item.id) === String(loaded.id))
+                ) {
                   options.push(loaded);
                 }
               });
@@ -2485,7 +2530,9 @@ export default function ModalAsignaturas({
                                                             fontWeight: 700,
                                                           }}
                                                         >
-                                                          Grupo {group.grupo || groupIndex + 1}
+                                                          Grupo{" "}
+                                                          {group.grupo ||
+                                                            groupIndex + 1}
                                                         </Typography>
                                                         <TextField
                                                           size="small"
@@ -2865,7 +2912,7 @@ export default function ModalAsignaturas({
                                             <InputLabel
                                               id={`relacion-label-${practice.localId}`}
                                             >
-                                              Relación
+                                              Relación Docente/Estudiante
                                             </InputLabel>
                                             <Select
                                               id={`practice-field-${practice.localId}-relacion`}

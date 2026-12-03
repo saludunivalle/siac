@@ -82,6 +82,7 @@ const groupFromRelationId = (value) => {
 const groupFromSubject = (subject) => {
   const direct = groupFromRelationId(subject?.id_practica_escenario_grupo);
   if (direct) return direct;
+  if (subject?.grupo) return String(subject.grupo).trim();
   const key = Object.keys(subject || {}).find((item) =>
     String(item)
       .toLowerCase()
@@ -92,6 +93,14 @@ const groupFromSubject = (subject) => {
   );
   return groupFromRelationId(key ? subject[key] : "");
 };
+const scheduleCardKey = (subject) =>
+  [
+    String(subject?.id_asignatura || "").trim(),
+    String(subject?.id_practica || subject?.id || "general").trim(),
+    String(subject?.id_escenario || "").trim(),
+    String(subject?.grupo || groupFromSubject(subject) || "").trim(),
+  ].join("|");
+const CLOSED_CYCLE = "__closed__";
 const periodNumber = (value) => {
   const raw = String(value || "")
     .trim()
@@ -182,6 +191,7 @@ export default function ModalHorarios({
   onClose,
   onBack,
   programa,
+  asignaturasData = [],
   escenariosData = [],
   periodosSeleccionados = [],
   onSaved,
@@ -204,47 +214,82 @@ export default function ModalHorarios({
   const totalPeriodos = periodCount(periodicidad, duracion);
   const esAnual = isAnualProgram(periodicidad, duracion);
   const labelPrefix = esAnual ? "Año" : "Semestre";
+  const semanasPeriodo = esAnual ? 48 : 18;
+  const periodosConPracticas = Array.from(
+    new Set(
+      (asignaturasData || [])
+        .map((asignatura) => periodNumber(asignatura.numero_periodo))
+        .filter(Boolean),
+    ),
+  ).sort((a, b) => a - b);
   const [blocks, setBlocks] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [savedSummaries, setSavedSummaries] = useState([]);
   const [schedules, setSchedules] = useState({});
   const [tab, setTab] = useState(0);
   const [selected, setSelected] = useState({});
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [expandedSchedule, setExpandedSchedule] = useState(null);
+  const [expandedSchedule, setExpandedSchedule] = useState(CLOSED_CYCLE);
   const [ratios, setRatios] = useState({});
   const [benefitData, setBenefitData] = useState({});
   const ratioOptions = ["1:1", "1:4", "1:2", "1:8", "4:1"];
-  const colors = useMemo(() => {
-    const result = {};
-    blocks.forEach((b, i) => {
-      result[String(b.id_asignatura)] = `hsl(${(i * 137) % 360} 70% 78%)`;
+  const colorByCard = useMemo(() => {
+    const cardsByAssignment = new Map();
+    blocks.forEach((block) => {
+      const assignmentId = String(block.id_asignatura || "").trim();
+      if (!assignmentId) return;
+      const cards = cardsByAssignment.get(assignmentId) || new Set();
+      cards.add(scheduleCardKey(block));
+      cardsByAssignment.set(assignmentId, cards);
     });
+
+    const result = {};
+    const usedHues = new Set();
+    [...cardsByAssignment.keys()]
+      .sort()
+      .forEach((assignmentId, assignmentIndex) => {
+        let hue = [...assignmentId].reduce(
+          (hash, char) => (hash * 31 + char.charCodeAt(0)) % 360,
+          0,
+        );
+        let attempts = 0;
+        while (usedHues.has(hue) && attempts < 360) {
+          hue = (hue + 137) % 360;
+          attempts += 1;
+        }
+        if (usedHues.has(hue)) hue = (hue + assignmentIndex) % 360;
+        usedHues.add(hue);
+
+        const cards = [...cardsByAssignment.get(assignmentId)].sort();
+        cards.forEach((cardKey, index) => {
+          const lightness =
+            cards.length > 1
+              ? 42 + (index / (cards.length - 1)) * 40
+              : 62;
+          result[cardKey] = {
+            background: `hsl(${hue} 68% ${lightness}%)`,
+            foreground: lightness < 59 ? "#fff" : "#1f2937",
+          };
+        });
+      });
     return result;
   }, [blocks]);
-  const colorFor = (subject) => {
-    // Las respuestas de Google Sheets pueden traer espacios o variar el uso
-    // de mayúsculas en el nombre de la columna.
-    const colorKey = Object.keys(subject || {}).find(
-      (key) => key.trim().toLowerCase() === "color",
-    );
-    const storedColor = colorKey ? String(subject[colorKey]).trim() : "";
-    const id = String(subject?.id_asignatura ?? "");
-    if (storedColor) return storedColor;
-    if (colors[id]) return colors[id];
-    // Nunca usar el mismo rojo para todas las asignaturas si una fila no trae
-    // color: producir un color estable a partir del id de la asignatura.
-    const hash = [...id].reduce((total, char) => total + char.charCodeAt(0), 0);
-    return `hsl(${hash % 360} 70% 78%)`;
-  };
+  const colorDetailsFor = (subject) =>
+    colorByCard[scheduleCardKey(subject)] || {
+      background: "hsl(220 68% 62%)",
+      foreground: "#1f2937",
+    };
+  const colorFor = (subject) => colorDetailsFor(subject).background;
 
   useEffect(() => {
     if (!open || !idPrograma) return;
     let active = true;
     setSelected({});
-    setExpandedSchedule(null);
+    setSelectedAssignmentId("");
+    setExpandedSchedule(CLOSED_CYCLE);
     setRatios({});
     setLoading(true);
     Promise.all([
@@ -638,17 +683,29 @@ export default function ModalHorarios({
     block.id || `${block.numero_periodo}-${block.semana_inicio}`;
 
   const currentPeriodBlocks = blocksFor(periods[tab] || 1);
-  const currentCycleIndex = currentPeriodBlocks.findIndex((block, index) => {
+  const currentCycleIndex = currentPeriodBlocks.findIndex((block) => {
     const key = cycleKey(block);
-    return expandedSchedule === null
-      ? index === 0
-      : expandedSchedule === key;
+    return expandedSchedule === key;
   });
   const effectiveCycleIndex = currentCycleIndex >= 0 ? currentCycleIndex : 0;
   const hasNextCycle =
     currentPeriodBlocks.length > 0 &&
     effectiveCycleIndex < currentPeriodBlocks.length - 1;
   const advanceAfterSave = () => {
+    if (currentCycleIndex < 0 && currentPeriodBlocks.length > 0) {
+      const firstBlock = currentPeriodBlocks[0];
+      const firstSubject = firstBlock.subjects[0];
+      const key = cycleKey(firstBlock);
+      if (firstSubject) {
+        setSelected((old) => ({
+          ...old,
+          [key]: subjectKey(firstSubject),
+        }));
+        setSelectedAssignmentId(String(firstSubject.id_asignatura || ""));
+      }
+      setExpandedSchedule(key);
+      return false;
+    }
     if (hasNextCycle) {
       setExpandedSchedule(
         cycleKey(currentPeriodBlocks[effectiveCycleIndex + 1]),
@@ -656,7 +713,8 @@ export default function ModalHorarios({
       return false;
     }
     if (!esUltimoPeriodo) {
-      setExpandedSchedule(null);
+      setSelectedAssignmentId("");
+      setExpandedSchedule(CLOSED_CYCLE);
       setTab((current) => current + 1);
       return false;
     }
@@ -841,11 +899,11 @@ export default function ModalHorarios({
       horasIndependientes,
       horasIndependientesTotal,
       totalHorasGlobales,
-      creditos: totalHorasGlobales / 48,
+      creditos: Math.round(totalHorasGlobales / 48),
       ratio,
     };
   };
-  const totalHorasPeriodoFor = (period, subject) =>
+  const sumSubjectHoursForPeriod = (period, subject, selectHours) =>
     blocksFor(period).reduce((total, block) => {
       const matchingSubjects = (block.subjects || []).filter(
         (item) =>
@@ -862,35 +920,32 @@ export default function ModalHorarios({
       return (
         total +
         matchingSubjects.reduce(
-          (subTotal, sub) => subTotal + statsFor(block, sub).totalHorasGlobales,
+          (subTotal, sub) => subTotal + selectHours(statsFor(block, sub)),
           0,
         )
       );
     }, 0);
 
+  const totalHorasPeriodoFor = (period, subject) =>
+    sumSubjectHoursForPeriod(
+      period,
+      subject,
+      (stats) => stats.totalHorasGlobales,
+    );
+
+  const totalHorasPresencialesPeriodoFor = (period, subject) =>
+    sumSubjectHoursForPeriod(
+      period,
+      subject,
+      (stats) => stats.totalHorasHorario,
+    );
+
   const totalHorasIndependientesPeriodoFor = (period, subject) =>
-    blocksFor(period).reduce((total, block) => {
-      const matchingSubjects = (block.subjects || []).filter(
-        (item) =>
-          (String(item.id_asignatura || "").trim() &&
-            String(item.id_asignatura || "").trim() ===
-              String(subject.id_asignatura || "").trim()) ||
-          String(item.nombre_asignatura || "")
-            .trim()
-            .toLowerCase() ===
-            String(subject.nombre_asignatura || "")
-              .trim()
-              .toLowerCase(),
-      );
-      return (
-        total +
-        matchingSubjects.reduce(
-          (subTotal, sub) =>
-            subTotal + statsFor(block, sub).horasIndependientesTotal,
-          0,
-        )
-      );
-    }, 0);
+    sumSubjectHoursForPeriod(
+      period,
+      subject,
+      (stats) => stats.horasIndependientesTotal,
+    );
 
   const subjectsCountForPeriod = (period) => {
     const uniqueSubjects = new Set();
@@ -922,12 +977,7 @@ export default function ModalHorarios({
   // asignatura/práctica hacía que dos grupos o escenarios pudieran colisionar
   // y, además, impedía recuperar la ficha seleccionada para editar su horario.
   const subjectKey = (subject) =>
-    [
-      subject?.id_asignatura || "",
-      subject?.id_practica || "",
-      subject?.id_escenario || "",
-      subject?.grupo || "",
-    ].join("-");
+    scheduleCardKey(subject);
 
   const subjectLabel = (subject, compact = false) => {
     const practice = String(subject?.nombre_practica || "").trim();
@@ -1177,7 +1227,7 @@ export default function ModalHorarios({
           item.totalHorasHorario,
           item.totalHorasGlobales,
           item.horasIndependientesSemana,
-          item.totalHorasGlobales / 48,
+          Math.round(item.totalHorasGlobales / 48),
           item.ratio,
           item.totalHorasGlobales,
           item.horasIndependientesTotal,
@@ -1272,17 +1322,50 @@ export default function ModalHorarios({
         },
       }
     : { open, onClose, fullWidth: true, maxWidth: "lg" };
+  const clearFichaSelection = () => {
+      setSelected({});
+      setSelectedAssignmentId("");
+  };
+  const handleDialogContentClick = (event) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          "[data-ficha-selector], [data-assignment-selector], [data-schedule-grid]",
+        )
+      ) {
+        return;
+      }
+      clearFichaSelection();
+  };
 
   return (
     <Wrapper {...wrapperProps}>
-      <DialogTitle>Horarios de prácticas</DialogTitle>
-      <DialogContent dividers onClick={() => setSelected({})}>
-        <Stack direction="row" spacing={3} sx={{ mb: 2 }}>
+        <DialogTitle onClick={clearFichaSelection}>
+          Horarios de prácticas
+        </DialogTitle>
+        <DialogContent dividers onClick={handleDialogContentClick}>
+        <Stack
+          direction="row"
+          spacing={3}
+          sx={{ mb: 2, flexWrap: "wrap", gap: 1 }}
+        >
           <Typography>
             Periodicidad: <b>{periodicidad || "-"}</b>
           </Typography>
           <Typography>
-            Años: <b>{totalPeriodos ? toRoman(totalPeriodos) : "-"}</b>
+            Duración: <b>{duracion || "-"}</b>
+          </Typography>
+          <Typography>
+            Años con prácticas:{" "}
+            <b>
+              {periodosConPracticas.length
+                ? periodosConPracticas.map(toRoman).join(", ")
+                : "Sin prácticas registradas"}
+            </b>
+          </Typography>
+          <Typography>
+            Semanas por año: <b>{semanasPeriodo}</b>
           </Typography>
         </Stack>
         {error && (
@@ -1296,7 +1379,11 @@ export default function ModalHorarios({
           <>
             <Tabs
               value={tab}
-              onChange={(_, value) => setTab(value)}
+              onChange={(_, value) => {
+                setTab(value);
+                setSelectedAssignmentId("");
+                setExpandedSchedule(CLOSED_CYCLE);
+              }}
               variant="scrollable"
               scrollButtons="auto"
             >
@@ -1329,16 +1416,53 @@ export default function ModalHorarios({
 
               const getSelectedSubjectForBlock = (block) => {
                 const key = getSelectorKey(block);
-                return block.subjects.find(
+                const previouslySelected = block.subjects.find(
                   (s) => subjectKey(s) === String(selected[key]),
                 );
+                if (!selectedAssignmentId) return previouslySelected;
+                if (
+                  previouslySelected &&
+                  String(previouslySelected.id_asignatura || "").trim() ===
+                    selectedAssignmentId
+                ) {
+                  return previouslySelected;
+                }
+                return block.subjects.find(
+                  (s) =>
+                  String(s.id_asignatura || "").trim() ===
+                  selectedAssignmentId,
+                );
+              };
+              const selectSummaryAssignment = (item) => {
+                const assignmentId = String(item.id_asignatura || "").trim();
+                setSelectedAssignmentId(assignmentId);
+                const matchingBlock = periodBlocks.find((block) =>
+                  block.subjects.some(
+                    (s) =>
+                      String(s.id_asignatura || "").trim() === assignmentId,
+                  ),
+                );
+                if (!matchingBlock) {
+                  setExpandedSchedule(CLOSED_CYCLE);
+                  return;
+                }
+                const matchingSubject = matchingBlock.subjects.find(
+                  (s) =>
+                    String(s.id_asignatura || "").trim() === assignmentId,
+                );
+                const key = getSelectorKey(matchingBlock);
+                if (matchingSubject) {
+                  setSelected((old) => ({
+                    ...old,
+                    [key]: subjectKey(matchingSubject),
+                  }));
+                }
+                setExpandedSchedule(key);
               };
 
-              const activeIndex = periodBlocks.findIndex((block, idx) => {
+              const activeIndex = periodBlocks.findIndex((block) => {
                 const key = getSelectorKey(block);
-                return expandedSchedule === null
-                  ? idx === 0
-                  : expandedSchedule === key;
+                return expandedSchedule === key;
               });
               const activeBlock =
                 activeIndex >= 0 ? periodBlocks[activeIndex] : null;
@@ -1348,6 +1472,17 @@ export default function ModalHorarios({
               const subject = activeBlock
                 ? getSelectedSubjectForBlock(activeBlock)
                 : null;
+              const subjectCards = activeBlock
+                ? activeBlock.subjects.filter(
+                    (s) =>
+                      String(s.id_asignatura || "").trim() ===
+                      selectedAssignmentId,
+                  )
+                : [];
+              const cardsToShow =
+                selectedAssignmentId && subjectCards.length > 0
+                  ? subjectCards
+                  : activeBlock?.subjects || [];
 
               return (
                 <Box
@@ -1359,7 +1494,6 @@ export default function ModalHorarios({
                 >
                   {/* Barra horizontal de ciclos con ancho proporcional al número de semanas */}
                   <Box
-                    onClick={(event) => event.stopPropagation()}
                     sx={{
                       display: "flex",
                       alignItems: "stretch",
@@ -1381,9 +1515,7 @@ export default function ModalHorarios({
                           1,
                       );
                       const isExpanded =
-                        expandedSchedule === null
-                          ? blockIndex === 0
-                          : expandedSchedule === blockKey;
+                        expandedSchedule === blockKey;
                       const blockSubject = getSelectedSubjectForBlock(block);
                       const cycleTotalHours = blockSubject
                         ? statsFor(block, blockSubject).totalHorasHorario
@@ -1405,9 +1537,7 @@ export default function ModalHorarios({
                             tabIndex={0}
                             onClick={() =>
                               setExpandedSchedule((current) => {
-                                if (current === blockKey) return "__closed__";
-                                if (current === null && blockIndex === 0)
-                                  return "__closed__";
+                                if (current === blockKey) return CLOSED_CYCLE;
                                 return blockKey;
                               })
                             }
@@ -1415,9 +1545,7 @@ export default function ModalHorarios({
                               if (e.key === "Enter" || e.key === " ") {
                                 e.preventDefault();
                                 setExpandedSchedule((current) => {
-                                  if (current === blockKey) return "__closed__";
-                                  if (current === null && blockIndex === 0)
-                                    return "__closed__";
+                                  if (current === blockKey) return CLOSED_CYCLE;
                                   return blockKey;
                                 });
                               }
@@ -1611,12 +1739,6 @@ export default function ModalHorarios({
                       }
                     });
 
-                    const totalGlobalFor = (item) =>
-                      periods.reduce(
-                        (total, p) => total + totalHorasPeriodoFor(p, item),
-                        0,
-                      );
-
                     return periodSubjects.length > 0 ? (
                       <Box
                         sx={{
@@ -1647,9 +1769,18 @@ export default function ModalHorarios({
                                 periods[tab] || 1,
                                 item,
                               );
-                            const globalHours = totalGlobalFor(item);
+                            const presentialHours =
+                              totalHorasPresencialesPeriodoFor(
+                                periods[tab] || 1,
+                                item,
+                              );
                             const ratio = ratioForSubject(item);
                             const label = item.nombre_asignatura;
+                            const assignmentId = String(
+                              item.id_asignatura || "",
+                            ).trim();
+                            const isSelected =
+                              assignmentId === selectedAssignmentId;
                             return (
                               <Box
                                 key={String(
@@ -1666,15 +1797,25 @@ export default function ModalHorarios({
                                   border: "1px solid #e0e3f5",
                                 }}
                               >
-                                <Typography
+                                <Button
+                                  size="small"
+                                  variant={isSelected ? "contained" : "text"}
+                                  aria-pressed={isSelected}
+                                  data-assignment-selector="true"
+                                  onClick={() =>
+                                    selectSummaryAssignment(item)
+                                  }
                                   sx={{
                                     flex: 1,
                                     minWidth: 220,
+                                    justifyContent: "flex-start",
+                                    textAlign: "left",
+                                    textTransform: "none",
                                     fontWeight: 600,
                                   }}
                                 >
                                   {label}
-                                </Typography>
+                                </Button>
                                 <Box
                                   sx={{
                                     display: "flex",
@@ -1710,10 +1851,10 @@ export default function ModalHorarios({
                                   </FormControl>
                                 </Box>
                                 <Typography variant="body2">
-                                  Horas del período: <b>{periodHours}</b>
+                                  Total horas del período: <b>{periodHours}</b>
                                 </Typography>
                                 <Typography variant="body2">
-                                  Horas globales: <b>{globalHours}</b>
+                                  Horas presenciales: <b>{presentialHours}</b>
                                 </Typography>
                                 <Typography variant="body2">
                                   Horas independientes del período:{" "}
@@ -1721,7 +1862,7 @@ export default function ModalHorarios({
                                 </Typography>
                                 <Typography variant="body2">
                                   Créditos:{" "}
-                                  <b>{(periodHours / 48).toFixed(2)}</b>
+                                  <b>{Math.round(periodHours / 48)}</b>
                                 </Typography>
                               </Box>
                             );
@@ -1731,10 +1872,26 @@ export default function ModalHorarios({
                     ) : null;
                   })()}
 
+                  {selectedAssignmentId &&
+                    !periodBlocks.some((block) =>
+                      block.subjects.some(
+                        (s) =>
+                          String(s.id_asignatura || "").trim() ===
+                          selectedAssignmentId,
+                      ),
+                    ) && (
+                      <Typography
+                        color="text.secondary"
+                        sx={{ mt: 1, mb: 1.5 }}
+                      >
+                        Esta asignatura no tiene fichas configuradas en este
+                        período.
+                      </Typography>
+                    )}
+
                   {/* Panel desplegado del ciclo seleccionado ocupando todo el ancho */}
                   {activeBlock && (
                     <Box
-                      onClick={(event) => event.stopPropagation()}
                       sx={{
                         width: "100%",
                         boxSizing: "border-box",
@@ -1755,7 +1912,7 @@ export default function ModalHorarios({
                         gap={1}
                         sx={{ mb: 2 }}
                       >
-                        {activeBlock.subjects.map((s) => {
+                        {cardsToShow.map((s) => {
                           const sKey = subjectKey(s);
                           const isSelected =
                             Boolean(subject) && subjectKey(subject) === sKey;
@@ -1766,15 +1923,19 @@ export default function ModalHorarios({
                               <Button
                                 className="subject-color-button"
                                 variant="contained"
+                                data-ficha-selector="true"
                                 onClick={(event) => {
                                   event?.stopPropagation();
+                                  setSelectedAssignmentId(
+                                    String(s.id_asignatura || ""),
+                                  );
                                   setSelected((old) => ({
                                     ...old,
                                     [selectorKey]: sKey,
                                   }));
                                 }}
                                 sx={{
-                                  color: "#fff",
+                                  color: colorDetailsFor(s).foreground,
                                   opacity: subject && !isSelected ? 0.28 : 1,
                                   transform: isSelected
                                     ? "scale(1.04)"
@@ -1928,12 +2089,11 @@ export default function ModalHorarios({
                                     display: "none",
                                   }}
                                 >
-                                  Créditos: <b>{stats.creditos.toFixed(2)}</b>
+                                  Créditos: <b>{stats.creditos}</b>
                                 </Typography>
                               </Box>
                               {readOnly && (
                                 <Box
-                                  onClick={(event) => event.stopPropagation()}
                                   sx={{
                                     mt: 1,
                                     display: "grid",
@@ -2023,7 +2183,7 @@ export default function ModalHorarios({
                       )}
                       <Box
                         sx={{ overflowX: "auto" }}
-                        onClick={(event) => event.stopPropagation()}
+                        data-schedule-grid="true"
                       >
                         <Box
                           sx={{
@@ -2059,14 +2219,45 @@ export default function ModalHorarios({
                                 {hour}
                               </Typography>
                               {DAYS.map((day) => {
-                                const occupiedBy = activeBlock.subjects.find(
-                                  (s) =>
-                                    (
-                                      scheduleFor(activeBlock, s)?.horario?.[
-                                        day
-                                      ] || []
-                                    ).includes(hour),
-                                );
+                                const cellOccupants =
+                                  activeBlock.subjects.filter(
+                                    (s) =>
+                                      (
+                                        scheduleFor(activeBlock, s)?.horario?.[
+                                          day
+                                        ] || []
+                                      ).includes(hour),
+                                  );
+                                const occupiedBy = cellOccupants[0];
+                                const groupsByAssignment = new Map();
+                                cellOccupants.forEach((occupant) => {
+                                  const assignmentId = String(
+                                    occupant.id_asignatura || "",
+                                  );
+                                  if (!assignmentId) return;
+                                  const groups =
+                                    groupsByAssignment.get(assignmentId) ||
+                                    new Map();
+                                  groups.set(
+                                    subjectKey(occupant),
+                                    colorFor(occupant),
+                                  );
+                                  groupsByAssignment.set(assignmentId, groups);
+                                });
+                                const overlappingGroups = [
+                                  ...groupsByAssignment.values(),
+                                ].find((groups) => groups.size > 1);
+                                const stripeStops = overlappingGroups
+                                  ? [...overlappingGroups.values()]
+                                      .map(
+                                        (color, index) =>
+                                          `${color} ${index * 8}px ${(index + 1) * 8}px`,
+                                      )
+                                      .join(", ")
+                                  : "";
+                                const stripeBackground = stripeStops
+                                  ? `repeating-linear-gradient(135deg, ${stripeStops})`
+                                  : undefined;
                                 const occupiedByOther = Boolean(
                                   occupiedBy &&
                                   subject &&
@@ -2125,18 +2316,28 @@ export default function ModalHorarios({
                                     }
                                     sx={{
                                       m: 0,
+                                      width: "100%",
                                       minHeight: 28,
                                       justifyContent: "center",
                                       borderTop: "1px solid #ddd",
-                                      backgroundColor: occupiedBy
-                                        ? colorFor(occupiedBy)
-                                        : "transparent",
+                                      background: stripeBackground,
+                                      backgroundColor: stripeBackground
+                                        ? "transparent"
+                                        : occupiedBy
+                                          ? colorFor(occupiedBy)
+                                          : "transparent",
                                       opacity:
-                                        subject && occupiedBy && occupiedByOther
+                                        subject &&
+                                        occupiedBy &&
+                                        occupiedByOther &&
+                                        !stripeBackground
                                           ? 0.28
                                           : 1,
                                       filter:
-                                        subject && occupiedBy && occupiedByOther
+                                        subject &&
+                                        occupiedBy &&
+                                        occupiedByOther &&
+                                        !stripeBackground
                                           ? "saturate(0.55)"
                                           : "none",
                                       transition:
@@ -2158,7 +2359,7 @@ export default function ModalHorarios({
           </>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions onClick={clearFichaSelection}>
         <Button onClick={onBack} disabled={saving}>
           Atrás
         </Button>
@@ -2172,11 +2373,14 @@ export default function ModalHorarios({
         >
           {saving
             ? "Guardando..."
-            : hasNextCycle
-              ? "Continuar (siguiente ciclo)"
-              : esUltimoPeriodo
-                ? "Continuar a Revisión"
-                : "Continuar (siguiente periodo)"}
+            : expandedSchedule === CLOSED_CYCLE &&
+                currentPeriodBlocks.length > 0
+              ? "Abrir ciclo"
+              : hasNextCycle
+                ? "Continuar (siguiente ciclo)"
+                : esUltimoPeriodo
+                  ? "Continuar a Revisión"
+                  : "Continuar (siguiente periodo)"}
         </Button>
       </DialogActions>
     </Wrapper>

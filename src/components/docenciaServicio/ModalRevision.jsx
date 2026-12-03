@@ -8,6 +8,8 @@ import {
   Button,
   DialogActions,
   DialogContent,
+  Dialog,
+  DialogContentText,
   DialogTitle,
   Paper,
   Table,
@@ -137,6 +139,8 @@ export default function ModalRevision({
   onSeguimientoChange,
   onBack,
   onFinish,
+  onApprove,
+  readOnly = false,
   embedded = false,
 }) {
   const [practicas, setPracticas] = useState(practicasData || []);
@@ -144,6 +148,7 @@ export default function ModalRevision({
   const [loading, setLoading] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [error, setError] = useState("");
+  const [approvalOpen, setApprovalOpen] = useState(false);
 
   const idPrograma = String(
     programa?.id_programa || programa?.idPrograma || programa?.id || "",
@@ -1955,7 +1960,7 @@ export default function ModalRevision({
         </Accordion>
       </DialogContent>
       <DialogActions sx={{ p: 2 }}>
-        <Button onClick={onBack}>Atrás</Button>
+        {!readOnly && <Button onClick={onBack}>Atrás</Button>}
         <Box sx={{ flexGrow: 1 }} />
         <Button
           variant="outlined"
@@ -1965,10 +1970,34 @@ export default function ModalRevision({
         >
           {generatingPdf ? "Generando informe..." : "Generar informe"}
         </Button>
-        <Button variant="contained" onClick={onFinish}>
-          Finalizar
-        </Button>
+        {!readOnly && (
+          <Button variant="contained" onClick={() => setApprovalOpen(true)}>
+            Documento aprobado
+          </Button>
+        )}
       </DialogActions>
+      <Dialog open={approvalOpen} onClose={() => setApprovalOpen(false)}>
+        <DialogTitle>¿Aprobar documento?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Una vez aprobado, el anexo técnico y todos sus datos no podrán
+            modificarse ni eliminarse. ¿Deseas aprobarlo definitivamente?
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setApprovalOpen(false)}>Cancelar</Button>
+          <Button
+            variant="contained"
+            color="success"
+            onClick={async () => {
+              setApprovalOpen(false);
+              await onApprove?.();
+            }}
+          >
+            Aprobar documento
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Wrapper>
   );
 }

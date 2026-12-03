@@ -164,6 +164,47 @@ const TimelineComponent = ({ data, programaAcademico, showTitle = true }) => {
     return totalDuration ? (segmentDuration / totalDuration) * 90 : 2;
   };
 
+  // Put labels that are close to each other on different rows. The segments
+  // remain on the same timeline; only their labels are staggered vertically.
+  const addLabelLanes = (items) => {
+    const minTimelineDate = new Date(2000, 0, 1);
+    const maxTimelineDate = new Date(2035, 11, 31);
+    const lanes = [];
+
+    return items.map((item) => {
+      const center = getTimelinePosition(
+        item.startDate,
+        minTimelineDate,
+        maxTimelineDate
+      );
+      // Approximate the rendered label width in percentage points. This keeps
+      // the layout useful at different viewport sizes without DOM measuring.
+      const labelWidth = Math.max(
+        10,
+        Math.min(24, ((item.resolucion || '').length * 0.65 + 8))
+      );
+      const labelStart = center - labelWidth / 2;
+      const labelEnd = center + labelWidth / 2;
+
+      let lane = 0;
+      while (lanes[lane]?.some((range) =>
+        labelStart < range.end && labelEnd > range.start
+      )) {
+        lane += 1;
+      }
+
+      if (!lanes[lane]) lanes[lane] = [];
+      lanes[lane].push({ start: labelStart, end: labelEnd });
+      return { ...item, labelLane: lane };
+    });
+  };
+
+  const timelineItems = addLabelLanes(timelineData);
+  const labelLaneCount = timelineItems.reduce(
+    (maxLane, item) => Math.max(maxLane, item.labelLane || 0),
+    0
+  ) + 1;
+
   // Fixed date range for all timelines (2000-2035)
   const minDate = new Date(2000, 0, 1).getTime();
   const maxDate = new Date(2035, 11, 31).getTime();
@@ -197,10 +238,13 @@ const TimelineComponent = ({ data, programaAcademico, showTitle = true }) => {
   const eventYearMarkersSet = new Set(eventYearMarkers);
 
   return (
-    <div className="historico-timeline-container">
+    <div
+      className="historico-timeline-container"
+      style={{ minHeight: `${Math.max(100, 100 + (labelLaneCount - 1) * 45)}px` }}
+    >
       <div className="historico-timeline-line" />
       
-      {timelineData.map((item, index) => {
+      {timelineItems.map((item, index) => {
         const startYear = item.startDate ? item.startDate.getFullYear() : '';
         const endYear = item.endDate ? item.endDate.getFullYear() : '';
         const startPosition = getTimelinePosition(item.startDate, new Date(2000, 0, 1), new Date(2035, 11, 31));
@@ -216,7 +260,8 @@ const TimelineComponent = ({ data, programaAcademico, showTitle = true }) => {
             style={{ 
               left: `${startPosition}%`,
               width: `${segmentWidth}%`,
-              backgroundColor: getTimelineColor(item) 
+              backgroundColor: getTimelineColor(item),
+              '--label-lane': item.labelLane
             }}
           >
             <div className="historico-timeline-label">
