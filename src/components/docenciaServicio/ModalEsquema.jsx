@@ -450,11 +450,13 @@ export default function ModalEsquema({
   const esAnual = isAnualProgram(periodicidad, duracion);
   const labelPrefix = esAnual ? "Año" : "Semestre";
   const semanas = esAnual ? 48 : 18;
+  const periodosParaMostrar =
+    Array.isArray(periodosSeleccionados) && periodosSeleccionados.length > 0
+      ? periodosSeleccionados
+      : (asignaturasData || []).map((asignatura) => asignatura.numero_periodo);
   const periodosConPracticas = Array.from(
     new Set(
-      (asignaturasData || [])
-        .map((asignatura) => periodNumber(asignatura.numero_periodo))
-        .filter(Boolean),
+      periodosParaMostrar.map(periodNumber).filter(Boolean),
     ),
   ).sort((a, b) => a - b);
   const [subjects, setSubjects] = useState([]);
