@@ -240,19 +240,48 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
     }));
   }, [anexoFormData, wizardStep, anexoDirty, isVistaAnexo]);
 
+  const getProgramFilterKey = (programa) => {
+    const id = String(programa?.id_programa ?? programa?.id ?? "").trim();
+    if (id) return id;
+    return [
+      programa?.["programa académico"],
+      programa?.sede || programa?.SEDE,
+      programa?.escuela,
+    ]
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+      .join("|")
+      .toLowerCase();
+  };
   const programaSeleccionado = programasData.find(
-    (programa) => programa["programa académico"] === filtroPrograma,
+    (programa) => getProgramFilterKey(programa) === filtroPrograma,
   );
+  const programaTodosOption = { id_programa: "", "programa académico": "" };
   const programasFiltradosPorEscuela = programasData
     .filter(
       (programa) =>
         !filtroEscuela ||
         String(programa.escuela || "").trim() === filtroEscuela,
     )
-    .map((programa) => String(programa["programa académico"] || "").trim())
-    .filter(Boolean)
-    .filter((programa, index, programas) => programas.indexOf(programa) === index)
-    .sort();
+    .filter((programa) =>
+      String(programa["programa académico"] || "").trim(),
+    )
+    .filter(
+      (programa, index, programas) =>
+        programas.findIndex(
+          (other) => getProgramFilterKey(other) === getProgramFilterKey(programa),
+        ) === index,
+    )
+    .sort((a, b) => {
+      const label = (programa) =>
+        [
+          String(programa["programa académico"] || "").trim(),
+          String(programa.sede || programa.SEDE || "").trim(),
+        ]
+          .filter(Boolean)
+          .join(" - ");
+      return label(a).localeCompare(label(b), "es");
+    });
 
   // Estados para el formulario de escenarios de práctica y documentos
   const initialDocEscenarioState = {
@@ -1087,7 +1116,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
       return agrupados;
     }
 
-    // Filtrar programas por programa académico si hay filtro
+    // Filtrar por el identificador para diferenciar programas con el mismo nombre.
     const programasDeEscuela = filtroEscuela
       ? programas.filter(
           (programa) => String(programa.escuela || "").trim() === filtroEscuela,
@@ -1095,23 +1124,16 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
       : programas;
     const programasFiltrados = filtroPrograma
       ? programasDeEscuela.filter(
-          (programa) => programa["programa académico"] === filtroPrograma,
+          (programa) => getProgramFilterKey(programa) === filtroPrograma,
         )
       : programasDeEscuela;
 
-    // Inicializar cada programa académico con un objeto que contenga anexos técnicos y documentos de escenario
-    const programasParaMostrar = filtroPrograma
-      ? [filtroPrograma]
-      : [
-          ...new Set(
-            programasFiltrados
-              .map((p) => p["programa académico"])
-              .filter((p) => p && p.trim() !== ""),
-          ),
-        ];
-
-    programasParaMostrar.forEach((programa) => {
-      agrupados[programa] = {
+    // Inicializar cada programa por separado, incluso cuando comparte nombre con otra sede.
+    programasFiltrados.forEach((programa) => {
+      const programaKey = getProgramFilterKey(programa);
+      if (!programaKey) return;
+      agrupados[programaKey] = {
+        programa_info: programa,
         anexosTecnicos: [],
         documentosEscenario: [],
         totalItems: 0,
@@ -1125,7 +1147,11 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           (e) => e.id === anexo.id_escenario || e.nombre === anexo.nombre,
         );
         const programa = anexo.id_programa
-          ? programas.find((p) => p.id_programa === anexo.id_programa)
+          ? programas.find(
+              (p) =>
+                String(p.id_programa ?? p.id ?? "").trim() ===
+                String(anexo.id_programa).trim(),
+            )
           : null;
 
         // Aplicar búsqueda por nombre, código, municipio o programa
@@ -1136,12 +1162,9 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           return;
         }
 
-        if (
-          programa &&
-          programa["programa académico"] &&
-          agrupados[programa["programa académico"]] !== undefined
-        ) {
-          agrupados[programa["programa académico"]].anexosTecnicos.push({
+        const programaKey = programa && getProgramFilterKey(programa);
+        if (programaKey && agrupados[programaKey] !== undefined) {
+          agrupados[programaKey].anexosTecnicos.push({
             ...anexo,
             programa_info: programa,
             tipo_documento: "anexo_tecnico",
@@ -1159,7 +1182,11 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
             e.nombre === docEscenario.institucion,
         );
         const programa = docEscenario.id_programa
-          ? programas.find((p) => p.id_programa === docEscenario.id_programa)
+          ? programas.find(
+              (p) =>
+                String(p.id_programa ?? p.id ?? "").trim() ===
+                String(docEscenario.id_programa).trim(),
+            )
           : null;
 
         // Aplicar búsqueda por nombre, código, municipio o programa
@@ -1175,12 +1202,9 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           return;
         }
 
-        if (
-          programa &&
-          programa["programa académico"] &&
-          agrupados[programa["programa académico"]] !== undefined
-        ) {
-          agrupados[programa["programa académico"]].documentosEscenario.push({
+        const programaKey = programa && getProgramFilterKey(programa);
+        if (programaKey && agrupados[programaKey] !== undefined) {
+          agrupados[programaKey].documentosEscenario.push({
             ...docEscenario,
             programa_info: programa,
             tipo_documento: "documento_escenario",
@@ -1199,7 +1223,9 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
       if (
         term &&
         agrupados[programa].totalItems === 0 &&
-        !programa.toLowerCase().includes(term)
+        !getProgramaOptionLabel(agrupados[programa].programa_info)
+          .toLowerCase()
+          .includes(term)
       ) {
         delete agrupados[programa];
       }
@@ -4764,22 +4790,31 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                   <Grid item xs={12} md={4}>
                     <Autocomplete
                       size="small"
-                      options={["", ...programasFiltradosPorEscuela]} // Incluir opción vacía para "Todos los programas"
+                      options={[
+                        programaTodosOption,
+                        ...programasFiltradosPorEscuela,
+                      ]}
                       getOptionLabel={(option) =>
-                        option === "" ? "Todos los programas" : option
+                        getProgramFilterKey(option)
+                          ? getProgramaOptionLabel(option)
+                          : "Todos los programas"
                       }
-                      value={filtroPrograma}
+                      value={programaSeleccionado || programaTodosOption}
                       onChange={(event, newValue) =>
-                        setFiltroPrograma(newValue || "")
+                        setFiltroPrograma(getProgramFilterKey(newValue))
                       }
                       filterOptions={(options, params) => {
+                        const search = normalizeSearchText(params.inputValue);
                         const filtered = options.filter(
-                          (option) =>
-                            option === "" ||
-                            (option &&
-                              option
-                                .toLowerCase()
-                                .includes(params.inputValue.toLowerCase())),
+                          (option) => {
+                            const key = getProgramFilterKey(option);
+                            return (
+                              !key ||
+                              normalizeSearchText(
+                                getProgramaOptionLabel(option),
+                              ).includes(search)
+                            );
+                          },
                         );
                         return filtered;
                       }}
@@ -4801,15 +4836,20 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                         <Box
                           component="li"
                           {...props}
-                          key={`programa-filter-${index}`}
+                          key={`programa-filter-${getProgramFilterKey(option) || "all"}-${index}`}
                         >
                           <Typography variant="body1">
-                            {option === "" ? "Todos los programas" : option}
+                            {getProgramFilterKey(option)
+                              ? getProgramaOptionLabel(option)
+                              : "Todos los programas"}
                           </Typography>
                         </Box>
                       )}
                       noOptionsText="No se encontraron programas"
-                      isOptionEqualToValue={(option, value) => option === value}
+                      isOptionEqualToValue={(option, value) =>
+                        getProgramFilterKey(option) ===
+                        getProgramFilterKey(value)
+                      }
                     />
                   </Grid>
                 )}
@@ -5390,6 +5430,12 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                 (Object.keys(anexosPorEscenario).length > 0 ? (
                   Object.entries(anexosPorEscenario).map(
                     ([programa, datosPrograma], index) => {
+                      const programaLabel =
+                        getProgramaOptionLabel(datosPrograma.programa_info) ||
+                        String(
+                          datosPrograma.programa_info?.["programa académico"] ||
+                            programa,
+                        );
                       const totalAnexosTecnicos =
                         datosPrograma.anexosTecnicos?.length || 0;
                       const totalDocEscenarios =
@@ -5400,6 +5446,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
 
                       const escuelasEnPrograma = [
                         ...new Set([
+                          datosPrograma.programa_info?.escuela,
                           ...(datosPrograma.anexosTecnicos || [])
                             .map((a) => a.programa_info?.escuela)
                             .filter((e) => e),
@@ -5410,7 +5457,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                       ];
 
                       // Generar texto del botón para programa
-                      let buttonTextPrograma = `${programa}`;
+                      let buttonTextPrograma = programaLabel;
                       if (totalItems > 0) {
                         const partesDocs = [];
                         if (totalAnexosTecnicos > 0) {
@@ -5446,7 +5493,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                                     variant="h6"
                                     sx={{ color: "#666" }}
                                   >
-                                    Documentos - Programa: {programa}
+                                    Documentos - Programa: {programaLabel}
                                   </Typography>
                                 </Box>
                                 <Typography
