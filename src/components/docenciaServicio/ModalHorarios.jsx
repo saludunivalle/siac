@@ -215,11 +215,13 @@ export default function ModalHorarios({
   const esAnual = isAnualProgram(periodicidad, duracion);
   const labelPrefix = esAnual ? "Año" : "Semestre";
   const semanasPeriodo = esAnual ? 48 : 18;
+  const periodosParaMostrar =
+    Array.isArray(periodosSeleccionados) && periodosSeleccionados.length > 0
+      ? periodosSeleccionados
+      : (asignaturasData || []).map((asignatura) => asignatura.numero_periodo);
   const periodosConPracticas = Array.from(
     new Set(
-      (asignaturasData || [])
-        .map((asignatura) => periodNumber(asignatura.numero_periodo))
-        .filter(Boolean),
+      periodosParaMostrar.map(periodNumber).filter(Boolean),
     ),
   ).sort((a, b) => a - b);
   const [blocks, setBlocks] = useState([]);
@@ -1868,6 +1870,21 @@ export default function ModalHorarios({
                             );
                           })}
                         </Stack>
+                        {(!selectedAssignmentId ||
+                          !periodSubjects.some(
+                            (item) =>
+                              String(item.id_asignatura || "").trim() ===
+                              selectedAssignmentId,
+                          )) && (
+                          <Typography
+                            color="text.secondary"
+                            variant="body2"
+                            sx={{ mt: 1.5 }}
+                          >
+                            Seleccione alguna de las asignaturas para ver y/o
+                            asignar los horarios.
+                          </Typography>
+                        )}
                       </Box>
                     ) : null;
                   })()}
