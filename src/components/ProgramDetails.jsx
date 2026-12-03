@@ -62,7 +62,8 @@ const ProgramDetails = () => {
   const [timelineData, setTimelineData] = useState([]);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
-  const [docenciaAprobada, setDocenciaAprobada] = useState(false);
+  const [docenciaAprobada, setDocenciaAprobada] = useState(null);
+  const [docenciaError, setDocenciaError] = useState(false);
 
   // Verificar si el usuario está logueado
   const isUserLoggedIn = Boolean(Cookies.get("token"));
@@ -101,7 +102,13 @@ const ProgramDetails = () => {
 
   useEffect(() => {
     const idPrograma = rowData?.id_programa || rowData?.id || rowData?.ID;
-    if (!idPrograma) return;
+    if (!idPrograma) {
+      setDocenciaAprobada(false);
+      setDocenciaError(false);
+      return;
+    }
+    setDocenciaAprobada(null);
+    setDocenciaError(false);
     let active = true;
     fetchPostGeneral({
       dataSend: {},
@@ -121,7 +128,12 @@ const ProgramDetails = () => {
           ),
         );
       })
-      .catch(() => active && setDocenciaAprobada(false));
+      .catch(() => {
+        if (active) {
+          setDocenciaAprobada(false);
+          setDocenciaError(true);
+        }
+      });
     return () => {
       active = false;
     };
@@ -147,7 +159,6 @@ const ProgramDetails = () => {
   // para directores, ni siquiera cuando consultan su propio programa.
   const puedeVerDocenciaYSeguimiento =
     esSistemas || (!esDirectorEscuela && !esDirectorPrograma);
-  const puedeVerDocenciaAprobada = puedeVerDocenciaYSeguimiento && docenciaAprobada;
 
   const [options, setOptions] = useState({
     Sede: [],
@@ -1291,14 +1302,12 @@ const ProgramDetails = () => {
 
               {puedeVerDocenciaYSeguimiento && (
                 <>
-                  {puedeVerDocenciaAprobada && (
-                    <Tab
-                      label="Docencia Servicio"
-                      value="conv"
-                      onClick={() => setClickedButton("conv")}
-                      sx={tabSx("conv")}
-                    />
-                  )}
+                  <Tab
+                    label="Docencia Servicio"
+                    value="conv"
+                    onClick={() => setClickedButton("conv")}
+                    sx={tabSx("conv")}
+                  />
                   <Tab
                     label="Seguimiento PM"
                     value="Seg"
@@ -1427,13 +1436,27 @@ const ProgramDetails = () => {
                 <EstadisticasPrograma programaAcademico={programaAcademico} />
               </Box>
             ) : clickedButton === "conv" ? (
-              <DocenciaServicio
-                soloLectura
-                programaInicial={{
-                  ...rowData,
-                  id_programa: rowData.id_programa || rowData.id || rowData.ID,
-                }}
-              />
+              docenciaError ? (
+                <Typography color="error" sx={{ textAlign: "center", mt: 4 }}>
+                  No se pudo verificar si hay un anexo técnico aprobado.
+                </Typography>
+              ) : docenciaAprobada === null ? (
+                <Typography sx={{ textAlign: "center", mt: 4 }}>
+                  Verificando si hay un anexo técnico aprobado...
+                </Typography>
+              ) : docenciaAprobada ? (
+                <DocenciaServicio
+                  soloLectura
+                  programaInicial={{
+                    ...rowData,
+                    id_programa: rowData.id_programa || rowData.id || rowData.ID,
+                  }}
+                />
+              ) : (
+                <Typography sx={{ textAlign: "center", mt: 4 }}>
+                  Aún no hay un anexo técnico aprobado para este programa.
+                </Typography>
+              )
             ) : (
               isUserLoggedIn && (
                 <Seguimiento
