@@ -2463,7 +2463,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
         idEscenario: anexoFormData.idEscenario,
         nombre: anexoFormData.nombreEscenario,
         url: fileUrl,
-        estado: anexoFormData.estadoAnexo,
+        estado: approvalStatus || anexoFormData.estadoAnexo,
         tipo: anexoFormData.tipo,
         vigencia_desde: anexoFormData.vigenciaDesde,
         vigencia_hasta: anexoFormData.vigenciaHasta,
