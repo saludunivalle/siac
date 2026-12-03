@@ -450,6 +450,13 @@ export default function ModalEsquema({
   const esAnual = isAnualProgram(periodicidad, duracion);
   const labelPrefix = esAnual ? "Año" : "Semestre";
   const semanas = esAnual ? 48 : 18;
+  const periodosConPracticas = Array.from(
+    new Set(
+      (asignaturasData || [])
+        .map((asignatura) => periodNumber(asignatura.numero_periodo))
+        .filter(Boolean),
+    ),
+  ).sort((a, b) => a - b);
   const [subjects, setSubjects] = useState([]);
   const [practices, setPractices] = useState([]);
   const [blocks, setBlocks] = useState([]);
@@ -546,7 +553,9 @@ export default function ModalEsquema({
   };
 
   const groupFromRelationId = (relationId) => {
-    const match = String(relationId || "").trim().match(/(?:^|-)GRUPO-(\d+)$/i);
+    const match = String(relationId || "")
+      .trim()
+      .match(/(?:^|-)GRUPO-(\d+)$/i);
     return match ? match[1] : "";
   };
 
@@ -561,22 +570,53 @@ export default function ModalEsquema({
     let foundFromSubjectObject = false;
 
     rawPractices.forEach((p, pIdx) => {
-      const prId = getPracticeId(p) || p.id_practica || p.idPractica || p.id || `PRAC-${pIdx + 1}`;
-      const prNombre = getPracticeName(p) || p.nombrePractica || p.nombre_practica || asigNombre;
+      const prId =
+        getPracticeId(p) ||
+        p.id_practica ||
+        p.idPractica ||
+        p.id ||
+        `PRAC-${pIdx + 1}`;
+      const prNombre =
+        getPracticeName(p) ||
+        p.nombrePractica ||
+        p.nombre_practica ||
+        asigNombre;
 
       if (Array.isArray(p.escenarios) && p.escenarios.length > 0) {
         foundFromSubjectObject = true;
         p.escenarios.forEach((esc) => {
           const escId = esc.id_escenario || esc.id || "";
-          const escNombre = resolveScenarioName(esc.nombre_escenario || esc.nombre, escId);
-          const grupos = Array.isArray(esc.grupos) && esc.grupos.length > 0 ? esc.grupos : [{ grupo: "1", semana_inicio: 1, semana_fin: Number(s.numero_semanas) || semanas, numero_semanas: Number(s.numero_semanas) || semanas }];
+          const escNombre = resolveScenarioName(
+            esc.nombre_escenario || esc.nombre,
+            escId,
+          );
+          const grupos =
+            Array.isArray(esc.grupos) && esc.grupos.length > 0
+              ? esc.grupos
+              : [
+                  {
+                    grupo: "1",
+                    semana_inicio: 1,
+                    semana_fin: Number(s.numero_semanas) || semanas,
+                    numero_semanas: Number(s.numero_semanas) || semanas,
+                  },
+                ];
           grupos.forEach((grp, gIdx) => {
             const gNum = String(grp.grupo || gIdx + 1);
             const startW = Number(grp.semana_inicio) || 1;
-            const endW = Number(grp.semana_fin) || (startW + (Number(grp.numero_semanas) || Number(s.numero_semanas) || semanas) - 1);
-            const weeksCount = Number(grp.numero_semanas) || Math.max(1, endW - startW + 1);
-            const relationId = esc.id_practica_escenario || `${prId}-ESC-${escId}`;
-            const groupId = grp.id_practica_escenario_grupo || `${relationId}-GRUPO-${gNum}`;
+            const endW =
+              Number(grp.semana_fin) ||
+              startW +
+                (Number(grp.numero_semanas) ||
+                  Number(s.numero_semanas) ||
+                  semanas) -
+                1;
+            const weeksCount =
+              Number(grp.numero_semanas) || Math.max(1, endW - startW + 1);
+            const relationId =
+              esc.id_practica_escenario || `${prId}-ESC-${escId}`;
+            const groupId =
+              grp.id_practica_escenario_grupo || `${relationId}-GRUPO-${gNum}`;
             const itemKey = `${asigId}-${prId}-${escId}-${gNum}`;
 
             units.push({
@@ -614,15 +654,22 @@ export default function ModalEsquema({
       }
       const prAsigName = getSubjectName(pr).toLowerCase();
       const sAsigName = String(asigNombre).trim().toLowerCase();
-      return prAsigName === sAsigName && (!prPer || !period || prPer === period);
+      return (
+        prAsigName === sAsigName && (!prPer || !period || prPer === period)
+      );
     });
 
     if (matchingPracticasRaw.length > 0) {
       matchingPracticasRaw.forEach((pr, prIdx) => {
-        const prId = getPracticeId(pr) || pr.id_practica || pr.id || `PRAC-${prIdx + 1}`;
-        const prNombre = getPracticeName(pr) || pr.nombre_practica || asigNombre;
+        const prId =
+          getPracticeId(pr) || pr.id_practica || pr.id || `PRAC-${prIdx + 1}`;
+        const prNombre =
+          getPracticeName(pr) || pr.nombre_practica || asigNombre;
         const escId = getScenarioId(pr) || pr.id_escenario || "";
-        const escNombre = resolveScenarioName(getScenarioName(pr) || pr.nombre_escenario, escId);
+        const escNombre = resolveScenarioName(
+          getScenarioName(pr) || pr.nombre_escenario,
+          escId,
+        );
         const relationGroupId =
           val(pr, "id_practica_escenario_grupo") ||
           pr.id_practica_escenario_grupo ||
@@ -631,8 +678,13 @@ export default function ModalEsquema({
           groupFromRelationId(relationGroupId) || pr.grupo || prIdx + 1,
         );
         const startW = Number(pr.semana_inicio) || 1;
-        const endW = Number(pr.semana_fin) || (startW + (Number(pr.numero_semanas) || Number(s.numero_semanas) || semanas) - 1);
-        const weeksCount = Number(pr.numero_semanas) || Math.max(1, endW - startW + 1);
+        const endW =
+          Number(pr.semana_fin) ||
+          startW +
+            (Number(pr.numero_semanas) || Number(s.numero_semanas) || semanas) -
+            1;
+        const weeksCount =
+          Number(pr.numero_semanas) || Math.max(1, endW - startW + 1);
         const relationId = pr.id_practica_escenario || `${prId}-ESC-${escId}`;
         const groupId = relationGroupId || `${relationId}-GRUPO-${gNum}`;
         const itemKey = `${asigId}-${prId}-${escId}-${gNum}`;
@@ -666,10 +718,18 @@ export default function ModalEsquema({
         id_asignatura: asigId,
         nombre_asignatura: asigNombre,
         numero_periodo: period,
-        id_practica: getPracticeId(p) || p.id || p.id_practica || `PRAC-${idx + 1}`,
-        nombre_practica: getPracticeName(p) || p.nombrePractica || p.nombre_practica || asigNombre,
+        id_practica:
+          getPracticeId(p) || p.id || p.id_practica || `PRAC-${idx + 1}`,
+        nombre_practica:
+          getPracticeName(p) ||
+          p.nombrePractica ||
+          p.nombre_practica ||
+          asigNombre,
         id_escenario: p.id_escenario || "",
-        nombre_escenario: resolveScenarioName(p.nombre_escenario, p.id_escenario),
+        nombre_escenario: resolveScenarioName(
+          p.nombre_escenario,
+          p.id_escenario,
+        ),
         id_practica_escenario: "",
         id_practica_escenario_grupo: "",
         grupo: "1",
@@ -679,22 +739,24 @@ export default function ModalEsquema({
       }));
     }
 
-    return [{
-      id_item: asigId,
-      id_asignatura: asigId,
-      nombre_asignatura: asigNombre,
-      numero_periodo: period,
-      id_practica: "",
-      nombre_practica: "",
-      id_escenario: "",
-      nombre_escenario: "",
-      id_practica_escenario: "",
-      id_practica_escenario_grupo: "",
-      grupo: "1",
-      semana_inicio: 1,
-      semana_fin: Number(s.numero_semanas) || semanas,
-      numero_semanas: Number(s.numero_semanas) || semanas,
-    }];
+    return [
+      {
+        id_item: asigId,
+        id_asignatura: asigId,
+        nombre_asignatura: asigNombre,
+        numero_periodo: period,
+        id_practica: "",
+        nombre_practica: "",
+        id_escenario: "",
+        nombre_escenario: "",
+        id_practica_escenario: "",
+        id_practica_escenario_grupo: "",
+        grupo: "1",
+        semana_inicio: 1,
+        semana_fin: Number(s.numero_semanas) || semanas,
+        numero_semanas: Number(s.numero_semanas) || semanas,
+      },
+    ];
   };
 
   const getSubjectIndex = (id) =>
@@ -901,7 +963,8 @@ export default function ModalEsquema({
                   (scenarioRel && gRel === scenarioRel) ||
                   (scenarioRel && gId.startsWith(`${scenarioRel}-`)) ||
                   (scenarioPrac &&
-                    (gPrac === scenarioPrac || gId.startsWith(`${scenarioPrac}-`)) &&
+                    (gPrac === scenarioPrac ||
+                      gId.startsWith(`${scenarioPrac}-`)) &&
                     ((scenarioEsc && gEsc === scenarioEsc) ||
                       (scenarioEsc && gId.includes(`-esc-${scenarioEsc}-`))))
                 );
@@ -920,7 +983,9 @@ export default function ModalEsquema({
                   ? readColumn(group, "id_practica_escenario_grupo")
                   : "";
                 const gNum = group
-                  ? readColumn(group, "grupo") || groupFromRelationId(gId) || "1"
+                  ? readColumn(group, "grupo") ||
+                    groupFromRelationId(gId) ||
+                    "1"
                   : "";
                 const sStart = group
                   ? Number(readColumn(group, "semana_inicio"))
@@ -1058,10 +1123,17 @@ export default function ModalEsquema({
           const escId = getScenarioId(x) || val(x, "id_escenario") || "";
           const escNombre =
             getScenarioName(x) || val(x, "nombre_escenario") || "";
-          const peg = val(x, "id_practica_escenario_grupo") || x.id_practica_escenario_grupo || "";
-          const pe = val(x, "id_practica_escenario") || x.id_practica_escenario || "";
-          const grp = groupFromRelationId(peg) || val(x, "grupo") || x.grupo || "";
-          const itemKey = prId ? `${asigId}-${prId}-${escId}-${grp || "1"}` : asigId;
+          const peg =
+            val(x, "id_practica_escenario_grupo") ||
+            x.id_practica_escenario_grupo ||
+            "";
+          const pe =
+            val(x, "id_practica_escenario") || x.id_practica_escenario || "";
+          const grp =
+            groupFromRelationId(peg) || val(x, "grupo") || x.grupo || "";
+          const itemKey = prId
+            ? `${asigId}-${prId}-${escId}-${grp || "1"}`
+            : asigId;
           return {
             ...x,
             id: val(x, "id") || x.id,
@@ -1086,6 +1158,7 @@ export default function ModalEsquema({
             localId:
               val(x, "id") || x.id || `placed-${Date.now()}-${Math.random()}`,
             isPlacedBlock: true,
+            isLocked: true,
           };
         });
         const seenBlockKeys = new Set();
@@ -1110,16 +1183,26 @@ export default function ModalEsquema({
         mergedAsignaturas.forEach((subject) => {
           const units = subject.practicas || [];
           units.forEach((unit) => {
-            const isAlreadyPlaced = allBlocks.some((b) => isSamePlacedItem(b, unit));
+            const isAlreadyPlaced = allBlocks.some((b) =>
+              isSamePlacedItem(b, unit),
+            );
             if (!isAlreadyPlaced) {
               const period = Number(unit.numero_periodo) || 1;
               const duration = Number(unit.numero_semanas) || 1;
-              const startW = Number(unit.semana_inicio) >= 1 ? Number(unit.semana_inicio) : 1;
-              const endW = Number(unit.semana_fin) >= startW ? Number(unit.semana_fin) : Math.min(semanas, startW + duration - 1);
+              const startW =
+                Number(unit.semana_inicio) >= 1
+                  ? Number(unit.semana_inicio)
+                  : 1;
+              const endW =
+                Number(unit.semana_fin) >= startW
+                  ? Number(unit.semana_fin)
+                  : Math.min(semanas, startW + duration - 1);
               const actualDuration = Math.max(1, endW - startW + 1);
 
               const subjectBlocksInPeriod = allBlocks.filter(
-                (b) => isSubjectMatch(b, subject) && Number(b.numero_periodo) === period,
+                (b) =>
+                  isSubjectMatch(b, subject) &&
+                  Number(b.numero_periodo) === period,
               );
               let lineToUse = 1;
               while (
@@ -1133,21 +1216,26 @@ export default function ModalEsquema({
                 lineToUse++;
               }
 
-              const itemKey = unit.id_item || `${subject.id}-${unit.id_practica}-${unit.id_escenario}-${unit.grupo || "1"}`;
+              const itemKey =
+                unit.id_item ||
+                `${subject.id}-${unit.id_practica}-${unit.id_escenario}-${unit.grupo || "1"}`;
               allBlocks.push({
                 ...unit,
                 id: "",
                 isPlacedBlock: true,
+                isLocked: true,
                 id_item: itemKey,
                 localId: `autoplaced-${itemKey}-${period}-${lineToUse}-${startW}-${Date.now()}-${Math.random()}`,
                 id_programa: idPrograma,
                 id_asignatura: subject.id,
                 id_practica: unit.id_practica || "",
-                nombre_practica: unit.nombre_practica || subject.nombre_asignatura,
+                nombre_practica:
+                  unit.nombre_practica || subject.nombre_asignatura,
                 id_escenario: unit.id_escenario || "",
                 nombre_escenario: unit.nombre_escenario || "",
                 id_practica_escenario: unit.id_practica_escenario || "",
-                id_practica_escenario_grupo: unit.id_practica_escenario_grupo || "",
+                id_practica_escenario_grupo:
+                  unit.id_practica_escenario_grupo || "",
                 grupo: unit.grupo || "",
                 periodicidad,
                 total_periodos: totalPeriodos,
@@ -1168,8 +1256,9 @@ export default function ModalEsquema({
         // El snapshot inicial solo incluye bloques ya persistidos en la BD
         // (con id). Los auto-ubicados en memoria (id:"") siempre generarán
         // una diferencia al guardar, forzando el insert correcto.
-        initialBlocksSnapshotRef.current =
-          serializeEsquemaSnapshot(allBlocks.filter((b) => b.id));
+        initialBlocksSnapshotRef.current = serializeEsquemaSnapshot(
+          allBlocks.filter((b) => b.id),
+        );
         setBlocks(allBlocks);
       })
       .catch(() => active && setError("No se pudieron cargar los datos."))
@@ -1224,8 +1313,7 @@ export default function ModalEsquema({
     if (!a || !b) return false;
     if (a.localId && b.localId && String(a.localId) === String(b.localId))
       return true;
-    if (a.id && b.id && String(a.id) === String(b.id))
-      return true;
+    if (a.id && b.id && String(a.id) === String(b.id)) return true;
 
     const aPeg = String(a.id_practica_escenario_grupo || "").trim();
     const bPeg = String(b.id_practica_escenario_grupo || "").trim();
@@ -1237,12 +1325,24 @@ export default function ModalEsquema({
       return true;
 
     if (!isSubjectMatch(a, b)) return false;
-    const aPr = String(a.id_practica || a.nombre_practica || "").trim().toLowerCase();
-    const bPr = String(b.id_practica || b.nombre_practica || "").trim().toLowerCase();
-    const aEsc = String(a.id_escenario || a.nombre_escenario || "").trim().toLowerCase();
-    const bEsc = String(b.id_escenario || b.nombre_escenario || "").trim().toLowerCase();
-    const aGrp = String(a.grupo || "").trim().toLowerCase();
-    const bGrp = String(b.grupo || "").trim().toLowerCase();
+    const aPr = String(a.id_practica || a.nombre_practica || "")
+      .trim()
+      .toLowerCase();
+    const bPr = String(b.id_practica || b.nombre_practica || "")
+      .trim()
+      .toLowerCase();
+    const aEsc = String(a.id_escenario || a.nombre_escenario || "")
+      .trim()
+      .toLowerCase();
+    const bEsc = String(b.id_escenario || b.nombre_escenario || "")
+      .trim()
+      .toLowerCase();
+    const aGrp = String(a.grupo || "")
+      .trim()
+      .toLowerCase();
+    const bGrp = String(b.grupo || "")
+      .trim()
+      .toLowerCase();
 
     return aPr === bPr && aEsc === bEsc && aGrp === bGrp;
   };
@@ -1270,14 +1370,18 @@ export default function ModalEsquema({
     const escName = resolveScenarioName(item.nombre_escenario, escId);
     const grp = String(item.grupo || "");
     const prId = item.id_practica || "";
-    const itemKey = item.id_item || `${targetSubject.id}-${prId}-${escId}-${grp || "1"}`;
+    const itemKey =
+      item.id_item || `${targetSubject.id}-${prId}-${escId}-${grp || "1"}`;
 
     const block = {
       ...item,
       id: existingRowId,
       isPlacedBlock: true,
+      isLocked: false,
       id_item: itemKey,
-      localId: item.localId || `${itemKey}-${period}-${line}-${startWeek}-${Date.now()}`,
+      localId:
+        item.localId ||
+        `${itemKey}-${period}-${line}-${startWeek}-${Date.now()}`,
       id_programa: idPrograma,
       id_asignatura: targetSubject.id,
       id_practica: prId,
@@ -1319,11 +1423,14 @@ export default function ModalEsquema({
   const autoPlace = (item, period, targetSubject) => {
     const lines = getSubjectLines(targetSubject, period);
     const duration = Number(item.numero_semanas) || 1;
-    const preferredStart = Number(item.semana_inicio) > 0 ? Number(item.semana_inicio) : null;
+    const preferredStart =
+      Number(item.semana_inicio) > 0 ? Number(item.semana_inicio) : null;
 
     if (preferredStart && preferredStart + duration - 1 <= semanas) {
       for (const line of lines) {
-        if (canPlaceOnSubject(item, period, targetSubject, line, preferredStart)) {
+        if (
+          canPlaceOnSubject(item, period, targetSubject, line, preferredStart)
+        ) {
           placeOnSubject(item, period, targetSubject, line, preferredStart);
           return;
         }
@@ -1538,7 +1645,11 @@ export default function ModalEsquema({
     <Wrapper {...wrapperProps}>
       <DialogTitle>Esquema de prácticas</DialogTitle>
       <DialogContent dividers>
-        <Stack direction="row" spacing={3} sx={{ mb: 2 }}>
+        <Stack
+          direction="row"
+          spacing={3}
+          sx={{ mb: 2, flexWrap: "wrap", gap: 1 }}
+        >
           <Typography>
             Periodicidad: <b>{periodicidad || "-"}</b>
           </Typography>
@@ -1546,7 +1657,15 @@ export default function ModalEsquema({
             Duración: <b>{duracion || "-"}</b>
           </Typography>
           <Typography>
-            Periodos: <b>{totalPeriodos || "-"}</b>
+            Años con prácticas:{" "}
+            <b>
+              {periodosConPracticas.length
+                ? periodosConPracticas.map(toRoman).join(", ")
+                : "Sin prácticas registradas"}
+            </b>
+          </Typography>
+          <Typography>
+            Semanas por año: <b>{semanas}</b>
           </Typography>
         </Stack>
         {error && <Alert severity="error">{error}</Alert>}
@@ -1747,9 +1866,7 @@ export default function ModalEsquema({
                                         {s.nombre_escenario
                                           ? ` · ${s.nombre_escenario}`
                                           : ""}
-                                        {s.grupo
-                                          ? ` · GRUPO ${s.grupo}`
-                                          : ""}
+                                        {s.grupo ? ` · GRUPO ${s.grupo}` : ""}
                                       </Typography>
                                       <Typography
                                         variant="caption"
@@ -1829,7 +1946,9 @@ export default function ModalEsquema({
                                     : fullBlockLabel;
                                 const fullTitle = b
                                   ? `${b.nombre_practica || b.nombre_asignatura}${
-                                      b.nombre_escenario ? ` (${b.nombre_escenario})` : ""
+                                      b.nombre_escenario
+                                        ? ` (${b.nombre_escenario})`
+                                        : ""
                                     }${b.grupo ? ` - Grupo ${b.grupo}` : ""} [Sem. ${b.semana_inicio}-${b.semana_fin}]`
                                   : "";
 
@@ -1837,13 +1956,15 @@ export default function ModalEsquema({
                                   <Box
                                     key={w}
                                     title={fullTitle}
-                                    draggable={Boolean(b)}
+                                    draggable={Boolean(b && !b.isLocked)}
                                     onDragStart={() =>
-                                      b && setDrag({ ...b, targetSubject: s })
+                                      b &&
+                                      !b.isLocked &&
+                                      setDrag({ ...b, targetSubject: s })
                                     }
                                     onDragOver={(e) => e.preventDefault()}
                                     onDrop={() => {
-                                      if (drag) {
+                                      if (drag && !b?.isLocked) {
                                         if (
                                           drag.targetSubject &&
                                           !isSubjectMatch(drag.targetSubject, s)
@@ -1871,12 +1992,11 @@ export default function ModalEsquema({
                                     }}
                                     sx={{
                                       minHeight: 46,
-                                      borderTop:
-                                        b
-                                          ? "1px solid rgba(55, 71, 79, 0.7)"
-                                          : lineIdx === 1
-                                            ? "1px solid #bbb"
-                                            : "1px dashed #d0d7de",
+                                      borderTop: b
+                                        ? "1px solid rgba(55, 71, 79, 0.7)"
+                                        : lineIdx === 1
+                                          ? "1px solid #bbb"
+                                          : "1px dashed #d0d7de",
                                       borderBottom: b
                                         ? "1px solid rgba(55, 71, 79, 0.7)"
                                         : "none",
@@ -1908,7 +2028,11 @@ export default function ModalEsquema({
                                       justifyContent: "center",
                                       position: "relative",
                                       zIndex: isLastWeek ? 3 : middle ? 2 : 1,
-                                      cursor: b ? "grab" : "pointer",
+                                      cursor: b
+                                        ? b.isLocked
+                                          ? "default"
+                                          : "grab"
+                                        : "pointer",
                                       px: 0.25,
                                       transition: "background-color 0.15s",
                                       "&:hover": {
@@ -1965,49 +2089,10 @@ export default function ModalEsquema({
                     variant="subtitle2"
                     sx={{ mt: 2, fontWeight: 600 }}
                   >
-                    Prácticas disponibles para ubicar en su asignatura
+                    En caso de que necesite modificar las semanas de una
+                    practica puede regresar al paso de asignaturas(3) y modifcar
+                    las semanas de inicio y fin.
                   </Typography>
-                  {availableItems.length === 0 ? (
-                    <Typography variant="caption" color="text.secondary">
-                      Todas las prácticas de este período ya han sido ubicadas
-                      en el esquema.
-                    </Typography>
-                  ) : (
-                    <Stack
-                      direction="row"
-                      flexWrap="wrap"
-                      gap={1}
-                      sx={{ mt: 1 }}
-                    >
-                      {availableItems.map((item, idx) => (
-                        <Box
-                          key={`${item.id_item || item.id}-${idx}`}
-                          draggable
-                          onDragStart={() => setDrag(item)}
-                          onClick={() => autoPlace(item, p, item.targetSubject)}
-                          title="Haz clic para ubicar automáticamente o arrastra a la semana deseada"
-                          sx={{
-                            p: 1,
-                            borderRadius: 1,
-                            cursor: "pointer",
-                            backgroundColor:
-                              item.color ||
-                              color(item.id_asignatura || item.id),
-                            fontSize: 12,
-                            fontWeight: 500,
-                            boxShadow: 1,
-                            userSelect: "none",
-                            "&:hover": {
-                              opacity: 0.9,
-                              transform: "translateY(-1px)",
-                            },
-                          }}
-                        >
-                          {item.labelDisplay}
-                        </Box>
-                      ))}
-                    </Stack>
-                  )}
                 </Box>
               );
             })()}

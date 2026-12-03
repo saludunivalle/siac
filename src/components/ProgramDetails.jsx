@@ -6,6 +6,7 @@ import Header from "./Header";
 import Seguimiento from "./Seguimiento";
 import EstadisticasPrograma from "./EstadisticasPrograma";
 import PracticeScenario from "./PracticeScenario";
+import DocenciaServicio from "./DocenciaServicio";
 import TimelineComponent from "./Timeline";
 import {
   Filtro5,
@@ -15,7 +16,7 @@ import {
   FiltroHistoricoTimeline,
   getSeguimientoPMByPrograma,
 } from "../service/data";
-import { clearCache } from "../service/fetch";
+import { clearCache, fetchPostGeneral } from "../service/fetch";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import {
   Tabs,
@@ -61,6 +62,7 @@ const ProgramDetails = () => {
   const [timelineData, setTimelineData] = useState([]);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [docenciaAprobada, setDocenciaAprobada] = useState(false);
 
   // Verificar si el usuario está logueado
   const isUserLoggedIn = Boolean(Cookies.get("token"));
@@ -97,6 +99,34 @@ const ProgramDetails = () => {
   const escuelaPrograma = rowData?.escuela || rowData?.Escuela || "";
   const nombrePrograma = rowData?.id_programa || "";
 
+  useEffect(() => {
+    const idPrograma = rowData?.id_programa || rowData?.id || rowData?.ID;
+    if (!idPrograma) return;
+    let active = true;
+    fetchPostGeneral({
+      dataSend: {},
+      sheetName: "ANEXOS_TEC",
+      urlEndPoint: "https://siac-server.vercel.app/getAnexos",
+    })
+      .then((response) => {
+        if (!active) return;
+        const anexo = (response?.data || []).find(
+          (item) =>
+            String(item.id_programa || item.ID_PROGRAMA || item["id programa"] || "").trim() ===
+            String(idPrograma).trim(),
+        );
+        setDocenciaAprobada(
+          /^(aprobado|aprobada|si|sí|true)$/i.test(
+            String(anexo?.estado_aprobacion || anexo?.aprobado || "").trim(),
+          ),
+        );
+      })
+      .catch(() => active && setDocenciaAprobada(false));
+    return () => {
+      active = false;
+    };
+  }, [rowData]);
+
   // Director Escuela
   const puedesVerTodoEscuela =
     esDirectorEscuela && escuelaPrograma === userEscuela;
@@ -117,6 +147,7 @@ const ProgramDetails = () => {
   // para directores, ni siquiera cuando consultan su propio programa.
   const puedeVerDocenciaYSeguimiento =
     esSistemas || (!esDirectorEscuela && !esDirectorPrograma);
+  const puedeVerDocenciaAprobada = puedeVerDocenciaYSeguimiento && docenciaAprobada;
 
   const [options, setOptions] = useState({
     Sede: [],
@@ -494,10 +525,8 @@ const ProgramDetails = () => {
   }, [rowData]);
 
   const handleTabChange = (event, newValue) => {
-    if (
-      (newValue === "conv" || newValue === "Seg") &&
-      !puedeVerDocenciaYSeguimiento
-    ) {
+    if (newValue === "conv" && !puedeVerDocenciaAprobada) return;
+    if (newValue === "Seg" && !puedeVerDocenciaYSeguimiento) {
       return;
     }
     setClickedButton(newValue);
@@ -1262,12 +1291,14 @@ const ProgramDetails = () => {
 
               {puedeVerDocenciaYSeguimiento && (
                 <>
-                  <Tab
-                    label="Docencia Servicio"
-                    value="conv"
-                    onClick={() => setClickedButton("conv")}
-                    sx={tabSx("conv")}
-                  />
+                  {puedeVerDocenciaAprobada && (
+                    <Tab
+                      label="Docencia Servicio"
+                      value="conv"
+                      onClick={() => setClickedButton("conv")}
+                      sx={tabSx("conv")}
+                    />
+                  )}
                   <Tab
                     label="Seguimiento PM"
                     value="Seg"
@@ -1396,12 +1427,12 @@ const ProgramDetails = () => {
                 <EstadisticasPrograma programaAcademico={programaAcademico} />
               </Box>
             ) : clickedButton === "conv" ? (
-              <PracticeScenario
-                data={{
+              <DocenciaServicio
+                soloLectura
+                programaInicial={{
                   ...rowData,
                   id_programa: rowData.id_programa || rowData.id || rowData.ID,
                 }}
-                soloLectura={soloLectura}
               />
             ) : (
               isUserLoggedIn && (
