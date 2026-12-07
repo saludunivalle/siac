@@ -2245,9 +2245,22 @@ export default function ModalHorarios({
                                         ] || []
                                       ).includes(hour),
                                   );
-                                const occupiedBy = cellOccupants[0];
+                                const selectedSchedule = subject
+                                  ? scheduleFor(activeBlock, subject)?.horario?.[day] || []
+                                  : [];
+                                const visibleOccupants = subject
+                                  ? (selectedSchedule.includes(hour) ? [subject] : [])
+                                  : cellOccupants;
+                                const occupiedBy = visibleOccupants[0];
+                                const conflictingOccupant = subject
+                                  ? cellOccupants.find(
+                                      (occupant) =>
+                                        !isSameSubjectOrPractice(occupant, subject) &&
+                                        sameResourceScope(occupant, subject),
+                                    )
+                                  : null;
                                 const groupsByAssignment = new Map();
-                                cellOccupants.forEach((occupant) => {
+                                visibleOccupants.forEach((occupant) => {
                                   const assignmentId = String(
                                     occupant.id_asignatura || "",
                                   );
@@ -2276,10 +2289,7 @@ export default function ModalHorarios({
                                   ? `repeating-linear-gradient(135deg, ${stripeStops})`
                                   : undefined;
                                 const occupiedByOther = Boolean(
-                                  occupiedBy &&
-                                  subject &&
-                                  !isSameSubjectOrPractice(occupiedBy, subject) &&
-                                  sameResourceScope(occupiedBy, subject),
+                                  conflictingOccupant,
                                 );
                                 const checked = Boolean(
                                   subject

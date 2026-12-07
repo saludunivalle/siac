@@ -59,6 +59,9 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   const [anexosPorEscenario, setAnexosPorEscenario] = useState({});
   const [programasData, setProgramasData] = useState([]);
   const [practicasData, setPracticasData] = useState([]);
+  const [escenariosProgramaData, setEscenariosProgramaData] = useState([]);
+  const [responsablesEscenario, setResponsablesEscenario] = useState({});
+  const [responsablesLoading, setResponsablesLoading] = useState(false);
   const [periodosFromPracticas, setPeriodosFromPracticas] = useState(null); // null = no cargado, [] = sin datos para programa
   const [escuelasUnicas, setEscuelasUnicas] = useState([]);
 
@@ -214,7 +217,10 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   const [wizardStep, setWizardStep] = useState(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(WIZARD_STORAGE_KEY) || "null");
-      return Number.isInteger(saved?.step) ? Math.min(Math.max(saved.step, 0), 5) : 0;
+      if (!Number.isInteger(saved?.step)) return 0;
+      const rawStep = Math.min(Math.max(saved.step, 0), 5);
+      const migratedStep = saved?.version === 2 ? rawStep : [0, 4, 1, 2, 3, 5][rawStep];
+      return Number.isInteger(migratedStep) ? migratedStep : 0;
     } catch {
       return 0;
     }
@@ -234,11 +240,18 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   useEffect(() => {
     if (!isVistaAnexo) return;
     sessionStorage.setItem(WIZARD_STORAGE_KEY, JSON.stringify({
+      version: 2,
       step: wizardStep,
       dirty: anexoDirty,
       formData: { ...anexoFormData, localFile: null },
     }));
   }, [anexoFormData, wizardStep, anexoDirty, isVistaAnexo]);
+
+  useEffect(() => {
+    if (wizardStep !== 4 && wizardStep !== 5) return;
+    const programId = anexoFormData.idPrograma || anexoFormData.programaSeleccionado?.id_programa;
+    if (programId) loadResponsablesEscenario(programId);
+  }, [wizardStep, anexoFormData.idPrograma, anexoFormData.programaSeleccionado?.id_programa]);
 
   const getProgramFilterKey = (programa) => {
     const id = String(programa?.id_programa ?? programa?.id ?? "").trim();
@@ -494,6 +507,158 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
       console.error("Error al obtener las prácticas:", error);
       setPracticasData([]);
       return [];
+    }
+  };
+
+  const readResponsableField = (row, names) => {
+    const normalize = (value) =>
+      String(value || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]/g, "");
+    const wanted = names.map(normalize);
+    const key = Object.keys(row || {}).find((item) =>
+      wanted.includes(normalize(item)),
+    );
+    return key ? row[key] : "";
+  };
+
+  const getScenarioId = (row) =>
+    String(
+      readResponsableField(row, ["id_escenario", "ID Escenario", "idescenario"]) ||
+        "",
+    ).trim();
+
+  const loadResponsablesEscenario = async (programId) => {
+    if (!programId) return;
+    setResponsablesLoading(true);
+    try {
+      const [escenariosResponse, responsablesResponse] = await Promise.all([
+        fetchPostGeneral({
+          dataSend: {},
+          sheetName: "PRACTICA_ESCENARIO",
+          urlEndPoint: "https://siac-server.vercel.app/docServ",
+        }),
+        fetchPostGeneral({
+          dataSend: {},
+          sheetName: "RESPONSABLES_ESCENARIO",
+          urlEndPoint: "https://siac-server.vercel.app/docServ",
+        }).catch(() => ({ status: false, data: [] })),
+      ]);
+      const sameProgram = (row) =>
+        String(
+          readResponsableField(row, ["id_programa", "programa", "id programa"]),
+        ).trim().toLowerCase() === String(programId).trim().toLowerCase();
+      const scenarioRows = (escenariosResponse?.data || []).filter(sameProgram);
+      const savedRows = (responsablesResponse?.data || []).filter(sameProgram);
+      const uniqueScenarios = Array.from(
+        new Map(
+          scenarioRows
+            .map((row) => [getScenarioId(row), row])
+            .filter(([id]) => id),
+        ).values(),
+      );
+      const savedByScenario = Object.fromEntries(
+        savedRows
+          .map((row) => [getScenarioId(row), row])
+          .filter(([id]) => id),
+      );
+      const next = {};
+      uniqueScenarios.forEach((scenario) => {
+        const id = getScenarioId(scenario);
+        const saved = savedByScenario[id] || {};
+        next[id] = {
+          id_responsable_escenario: readResponsableField(saved, ["id_responsable_escenario", "id"]) || "",
+          id_anexo: readResponsableField(saved, ["id_anexo", "id anexo"]) || "",
+          id_programa: String(programId),
+          id_escenario: id,
+          nombre_escenario:
+            readResponsableField(saved, ["nombre_escenario", "nombre escenario"]) ||
+            readResponsableField(scenario, ["nombre_escenario", "escenario", "nombre"]) ||
+            "Escenario sin nombre",
+          coordinacion_nombre: readResponsableField(saved, ["coordinacion_nombre", "nombre coordinacion"]) || "",
+          coordinacion_cargo: readResponsableField(saved, ["coordinacion_cargo", "cargo coordinacion"]) || "",
+          coordinacion_telefono: readResponsableField(saved, ["coordinacion_telefono", "telefono coordinacion"]) || "",
+          coordinacion_correo: readResponsableField(saved, ["coordinacion_correo", "correo coordinacion"]) || "",
+        };
+      });
+      setEscenariosProgramaData(uniqueScenarios);
+      setResponsablesEscenario(next);
+    } catch (error) {
+      console.error("No se pudieron cargar los responsables por escenario:", error);
+      setEscenariosProgramaData([]);
+      setResponsablesEscenario({});
+    } finally {
+      setResponsablesLoading(false);
+    }
+  };
+
+  const actualizarResponsableEscenario = (scenarioId, field, value) => {
+    setAnexoDirty(true);
+    setResponsablesEscenario((previous) => ({
+      ...previous,
+      [scenarioId]: {
+        ...(previous[scenarioId] || {}),
+        [field]: value,
+      },
+    }));
+  };
+
+  const validarResponsablesEscenario = () => {
+    const fields = [
+      "coordinacion_nombre",
+      "coordinacion_cargo",
+      "coordinacion_telefono",
+      "coordinacion_correo",
+    ];
+    for (const scenario of escenariosProgramaData) {
+      const id = getScenarioId(scenario);
+      const responsable = responsablesEscenario[id] || {};
+      const invalid = fields.find(
+        (field) =>
+          !String(responsable[field] || "").trim() ||
+          ((field === "coordinacion_telefono" || field === "coordinacion_correo") &&
+            getContactFieldError(field, responsable[field])),
+      );
+      if (invalid) return false;
+    }
+    return true;
+  };
+
+  const saveResponsablesEscenario = async () => {
+    if (!validarResponsablesEscenario()) {
+      alert("Completa los datos de coordinación de todos los escenarios y corrige teléfonos o correos inválidos.");
+      return false;
+    }
+    try {
+      const idPrograma = anexoFormData.idPrograma || anexoFormData.programaSeleccionado?.id_programa;
+      const idAnexo = anexoFormData.idAnexo || getAnexoId(getAnexoForProgram(idPrograma));
+      for (const scenario of escenariosProgramaData) {
+        const idEscenario = getScenarioId(scenario);
+        const responsable = responsablesEscenario[idEscenario];
+        const row = [
+          responsable.id_responsable_escenario || `${idPrograma}-${idEscenario}`,
+          idAnexo || "",
+          idPrograma || "",
+          idEscenario,
+          responsable.nombre_escenario || "",
+          responsable.coordinacion_nombre || "",
+          responsable.coordinacion_cargo || "",
+          responsable.coordinacion_telefono || "",
+          responsable.coordinacion_correo || "",
+        ];
+        const response = await axios.post(
+          "https://siac-server.vercel.app/upsertResponsableEscenario",
+          { row, id_programa: idPrograma, id_escenario: idEscenario },
+        );
+        if (response.status !== 200 || response.data?.status === false) return false;
+      }
+      return true;
+    } catch (error) {
+      console.error("No se pudieron guardar los responsables por escenario:", error);
+      alert("No se pudieron guardar los responsables por escenario.");
+      return false;
     }
   };
 
@@ -1546,7 +1711,12 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
 
   const getAnexoProgramId = (anexo) =>
     String(
-      anexo?.id_programa || anexo?.ID_PROGRAMA || anexo?.["id programa"] || "",
+      anexo?.id_programa ||
+        anexo?.ID_PROGRAMA ||
+        anexo?.["id programa"] ||
+        anexo?.programa_info?.id_programa ||
+        anexo?.programa_info?.id ||
+        "",
     ).trim();
 
   const getAnexoForProgram = (programId) =>
@@ -1557,6 +1727,21 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
 
   const getAnexoId = (anexo) =>
     anexo?.id || anexo?.ID || anexo?.id_anexo || anexo?.ID_ANEXO || "";
+
+  const abrirAnexoDesdeEstado = (anexo) => {
+    const idPrograma = getAnexoProgramId(anexo);
+    const programa = (programasData || []).find(
+      (item) =>
+        String(item?.id_programa || item?.id || item?.ID || "").trim().toLowerCase() ===
+        idPrograma.toLowerCase(),
+    );
+    if (!programa) return;
+
+    handleProgramaChange(null, programa);
+    setWizardStep(0);
+    setShowAnexoForm(true);
+    navigate("/docencia-servicio/formulario-anexo");
+  };
 
   const anexoEstaAprobado = (anexo) =>
     /^(aprobado|aprobada|si|sí|true)$/i.test(
@@ -2857,11 +3042,24 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Chip
-                          label={anexo.estado || "Sin estado"}
-                          color={getEstadoColor(anexo.estado)}
+                        <Button
+                          variant="text"
                           size="small"
-                        />
+                          onClick={() => abrirAnexoDesdeEstado(anexo)}
+                          sx={{
+                            minWidth: 0,
+                            p: 0,
+                            textTransform: "none",
+                            justifyContent: "flex-start",
+                          }}
+                        >
+                          <Chip
+                            label={anexo.estado || "Sin estado"}
+                            color={getEstadoColor(anexo.estado)}
+                            size="small"
+                            clickable
+                          />
+                        </Button>
                       </TableCell>
                       <TableCell>{anexo.tipo || "No especificado"}</TableCell>
                       <TableCell>
@@ -3059,6 +3257,82 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   };
 
   // Componente de formulario de anexo técnico reutilizable
+  const renderResponsablesEscenario = () => {
+    if (responsablesLoading) {
+      return <CircularProgress size={28} sx={{ display: "block", mx: "auto", my: 3 }} />;
+    }
+    if (escenariosProgramaData.length === 0) {
+      return (
+        <Typography color="text.secondary" sx={{ py: 2 }}>
+          No hay escenarios asociados a este programa. Configúralos primero en el paso de Asignaturas.
+        </Typography>
+      );
+    }
+    return (
+      <Box sx={{ mt: 2 }}>
+        {escenariosProgramaData.map((scenario) => {
+          const id = getScenarioId(scenario);
+          const data = responsablesEscenario[id] || {};
+          const scenarioName = data.nombre_escenario || "Escenario";
+          return (
+            <Box key={id} sx={{ mb: 2, p: 2, border: "1px solid #90caf9", borderRadius: 2 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#1565c0", mb: 1.5 }}>
+                III. Resp. Coordinación Práctica — {scenarioName}
+              </Typography>
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Nombre"
+                    value={data.coordinacion_nombre || ""}
+                    onChange={(event) => actualizarResponsableEscenario(id, "coordinacion_nombre", event.target.value)}
+                    fullWidth
+                    size="small"
+                    required
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Cargo"
+                    value={data.coordinacion_cargo || ""}
+                    onChange={(event) => actualizarResponsableEscenario(id, "coordinacion_cargo", event.target.value)}
+                    fullWidth
+                    size="small"
+                    required
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Teléfono"
+                    value={data.coordinacion_telefono || ""}
+                    onChange={(event) => actualizarResponsableEscenario(id, "coordinacion_telefono", event.target.value)}
+                    fullWidth
+                    size="small"
+                    required
+                    error={Boolean(data.coordinacion_telefono && getContactFieldError("coordinacion_telefono", data.coordinacion_telefono))}
+                    helperText={data.coordinacion_telefono ? getContactFieldError("coordinacion_telefono", data.coordinacion_telefono) : ""}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Correo"
+                    type="email"
+                    value={data.coordinacion_correo || ""}
+                    onChange={(event) => actualizarResponsableEscenario(id, "coordinacion_correo", event.target.value)}
+                    fullWidth
+                    size="small"
+                    required
+                    error={Boolean(data.coordinacion_correo && getContactFieldError("coordinacion_correo", data.coordinacion_correo))}
+                    helperText={data.coordinacion_correo ? getContactFieldError("coordinacion_correo", data.coordinacion_correo) : ""}
+                  />
+                </Grid>
+              </Grid>
+            </Box>
+          );
+        })}
+      </Box>
+    );
+  };
+
   const renderAnexoFormCompleto = (activeWizardStep = null) => (
     <Box
                   component="form"
@@ -3369,7 +3643,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                           mb: 2,
                         }}
                       >
-                        2. Responsables y Formalización
+                        {activeWizardStep === 1 ? "5. Responsables y Formalización" : "2. Responsables y Formalización"}
                       </Typography>
 
                       {/* I. Decano/Director */}
@@ -3507,7 +3781,15 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
 
                       <Divider sx={{ my: 2 }} />
 
-                      {/* III. Resp. Coordinación práctica */}
+                      {activeWizardStep === 1 && (
+                        <>
+                          <Divider sx={{ my: 2 }} />
+                          {renderResponsablesEscenario()}
+                        </>
+                      )}
+
+                      <Box sx={{ display: "none" }}>
+                      {/* III. Resp. Coordinación práctica (legacy, kept for old ANEXOS_TEC rows) */}
                       <Typography
                         variant="body2"
                         sx={{
@@ -3573,6 +3855,8 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                           />
                         </Grid>
                       </Grid>
+
+                      </Box>
 
                       <Divider sx={{ my: 2 }} />
 
@@ -3883,10 +4167,10 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   const renderConvenioWizard = () => {
     const steps = [
       "Institución y programa",
-      "Responsables y formalización",
       "Asignaturas",
       "Esquema",
       "Horarios",
+      "Responsables y formalización",
       "Revisión",
     ];
     const programaWizard = {
@@ -3915,7 +4199,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
       duracion_semestres: anexoFormData.duracion_semestres || "",
     };
     const saveCurrentStep = async () => {
-      if (wizardStep !== 0 && wizardStep !== 1) return true;
+      if (wizardStep !== 0) return true;
       if (anexoFormData.idAnexo && !anexoDirty) return true;
       const saved = await handleAnexoFormSubmit(
         { preventDefault: () => {} },
@@ -3930,16 +4214,15 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
         alert("Selecciona el programa académico para continuar.");
         return;
       }
-      if (wizardStep === 1) {
+      if (wizardStep === 4) {
         const requiredFields = [
           "director_nombre", "director_cargo", "director_telefono", "director_correo",
           "ds_ies_nombre", "ds_ies_cargo", "ds_ies_telefono", "ds_ies_correo",
-          "coordinacion_nombre", "coordinacion_cargo", "coordinacion_telefono",
-          "coordinacion_correo", "fecha_formalizacion",
+          "fecha_formalizacion",
         ];
         const invalidField = requiredFields.find((field) => {
           if (!String(anexoFormData[field] || "").trim()) return true;
-          return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo", "coordinacion_telefono", "coordinacion_correo"]
+          return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo"]
             .includes(field) && getContactFieldError(field, anexoFormData[field]);
         });
         if (invalidField) {
@@ -3947,6 +4230,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           return;
         }
       }
+      if (wizardStep === 4 && !(await saveResponsablesEscenario())) return;
       if (!(await saveCurrentStep())) return;
       setWizardStep((step) => Math.min(step + 1, steps.length - 1));
     };
@@ -3956,16 +4240,15 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
         alert("Selecciona el programa académico para continuar.");
         return;
       }
-      if (wizardStep === 1 && targetStep > 1) {
+      if (wizardStep === 4 && targetStep > 4) {
         const requiredFields = [
           "director_nombre", "director_cargo", "director_telefono", "director_correo",
           "ds_ies_nombre", "ds_ies_cargo", "ds_ies_telefono", "ds_ies_correo",
-          "coordinacion_nombre", "coordinacion_cargo", "coordinacion_telefono",
-          "coordinacion_correo", "fecha_formalizacion",
+          "fecha_formalizacion",
         ];
         const invalidField = requiredFields.find((field) => {
           if (!String(anexoFormData[field] || "").trim()) return true;
-          return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo", "coordinacion_telefono", "coordinacion_correo"]
+          return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo"]
             .includes(field) && getContactFieldError(field, anexoFormData[field]);
         });
         if (invalidField) {
@@ -3973,6 +4256,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           return;
         }
       }
+      if (wizardStep === 4 && targetStep > 4 && !(await saveResponsablesEscenario())) return;
       if (targetStep > wizardStep && !(await saveCurrentStep())) return;
       setWizardStep(targetStep);
     };
@@ -4026,8 +4310,8 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           ))}
         </Stepper>
 
-        {(wizardStep === 0 || wizardStep === 1) && renderAnexoFormCompleto(wizardStep)}
-        {wizardStep === 2 && (
+        {wizardStep === 0 && renderAnexoFormCompleto(0)}
+        {wizardStep === 1 && (
           <ModalAsignaturas
             open
             embedded
@@ -4036,18 +4320,18 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
             escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
             periodosSeleccionados={anexoFormData.periodos_pract_formativas}
             onClose={() => navigate("/docencia-servicio")}
-            onBack={() => setWizardStep(1)}
+            onBack={() => setWizardStep(0)}
             onSaved={(savedRows) => {
               if (Array.isArray(savedRows) && savedRows.length > 0) {
                 setAsignaturasConfiguradas(savedRows);
               }
               fetchPracticas();
-              setWizardStep(3);
+              setWizardStep(2);
             }}
             readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
           />
         )}
-        {wizardStep === 3 && (
+        {wizardStep === 2 && (
           <ModalEsquema
             open
             embedded
@@ -4057,12 +4341,12 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
             escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
             periodosSeleccionados={anexoFormData.periodos_pract_formativas}
             onClose={() => navigate("/docencia-servicio")}
-            onBack={() => setWizardStep(2)}
-            onSaved={() => setWizardStep(4)}
+            onBack={() => setWizardStep(1)}
+            onSaved={() => setWizardStep(3)}
             readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
           />
         )}
-        {wizardStep === 4 && (
+        {wizardStep === 3 && (
           <ModalHorarios
             open
             embedded
@@ -4071,11 +4355,12 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
             escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
             periodosSeleccionados={anexoFormData.periodos_pract_formativas}
             onClose={() => navigate("/docencia-servicio")}
-            onBack={() => setWizardStep(3)}
-          onSaved={() => setWizardStep(5)}
+            onBack={() => setWizardStep(2)}
+          onSaved={() => setWizardStep(4)}
           readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
           />
         )}
+      {wizardStep === 4 && renderAnexoFormCompleto(1)}
       {wizardStep === 5 && (
         <ModalRevision
           open
@@ -4085,6 +4370,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           practicasData={practicasData}
           escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
           docEscenariosData={docEscenarios}
+          responsablesEscenario={responsablesEscenario}
           onSeguimientoChange={(value) => {
             setAnexoDirty(true);
             setAnexoFormData((prev) => ({ ...prev, seguimiento_evaluacion: value }));
@@ -4095,7 +4381,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
         />
       )}
-        {!soloLectura && !anexoEstaAprobado(anexoFormData) && (wizardStep === 0 || wizardStep === 1) && (
+        {!soloLectura && !anexoEstaAprobado(anexoFormData) && (wizardStep === 0 || wizardStep === 4) && (
           <Box sx={{ display: "flex", justifyContent: "space-between", mt: 2 }}>
             <Button disabled={wizardStep === 0} onClick={() => setWizardStep((step) => step - 1)}>Atrás</Button>
             <Button variant="contained" onClick={goNext}>

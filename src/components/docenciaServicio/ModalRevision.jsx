@@ -136,6 +136,7 @@ export default function ModalRevision({
   practicasData = [],
   escenariosData = [],
   docEscenariosData = [],
+  responsablesEscenario = {},
   onSeguimientoChange,
   onBack,
   onFinish,
@@ -149,6 +150,7 @@ export default function ModalRevision({
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [error, setError] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
+  const [responsablesData, setResponsablesData] = useState({});
 
   const idPrograma = String(
     programa?.id_programa || programa?.idPrograma || programa?.id || "",
@@ -179,8 +181,13 @@ export default function ModalRevision({
         sheetName: "HORARIOS",
         urlEndPoint: `${URL}/docServ`,
       }),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "RESPONSABLES_ESCENARIO",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ status: false, data: [] })),
     ])
-      .then(([practicasResponse, escenariosResponse, gruposResponse, horariosResponse]) => {
+      .then(([practicasResponse, escenariosResponse, gruposResponse, horariosResponse, responsablesResponse]) => {
         if (!active) return;
         const rows = Array.isArray(practicasResponse?.data)
           ? practicasResponse.data
@@ -267,11 +274,20 @@ export default function ModalRevision({
           expandedRows.length > 0 ? expandedRows : practicasData || [],
         );
         setHorarios(scheduleRows);
+        const nextResponsables = {};
+        (responsablesResponse?.data || [])
+          .filter((row) => firstValue(row, "id_programa", "id programa") === idPrograma)
+          .forEach((row) => {
+            const scenarioCode = firstValue(row, "id_escenario", "id escenario");
+            if (scenarioCode) nextResponsables[scenarioCode] = row;
+          });
+        setResponsablesData(nextResponsables);
       })
       .catch(() => {
         if (active) {
           setPracticas(practicasData || []);
           setHorarios([]);
+          setResponsablesData({});
           setError("No se pudieron cargar nuevamente las prácticas.");
         }
       })
@@ -672,6 +688,8 @@ export default function ModalRevision({
 
   const scenarioInfo = (row) => {
     const scenarioId = firstValue(row, "id_escenario", "id escenario");
+    const responsible =
+      responsablesData[scenarioId] || responsablesEscenario[scenarioId] || {};
     const source =
       (escenariosData || []).find(
         (item) => String(item?.id || "").trim() === scenarioId,
@@ -710,15 +728,18 @@ export default function ModalRevision({
         "servicios_dhs",
       ),
       nit: value("nit", "NIT"),
-      responsibleName: value(
-        "responsable",
-        "contacto",
-        "nombre_contacto",
-        "nombre responsable",
-      ),
-      responsibleRole: value("cargo", "cargo responsable", "responsable cargo"),
-      phone: value("telefono", "teléfono"),
-      email: value("correo", "email", "correo electrónico"),
+      responsibleName:
+        firstValue(responsible, "coordinacion_nombre", "nombre coordinacion") ||
+        value("responsable", "contacto", "nombre_contacto", "nombre responsable"),
+      responsibleRole:
+        firstValue(responsible, "coordinacion_cargo", "cargo coordinacion") ||
+        value("cargo", "cargo responsable", "responsable cargo"),
+      phone:
+        firstValue(responsible, "coordinacion_telefono", "telefono coordinacion") ||
+        value("telefono", "teléfono"),
+      email:
+        firstValue(responsible, "coordinacion_correo", "correo coordinacion") ||
+        value("correo", "email", "correo electrónico"),
       expiration: value("fecha_fin", "fecha vencimiento", "vigencia_hasta"),
     };
   };
@@ -850,7 +871,7 @@ export default function ModalRevision({
       .sort(
         (a, b) => a.period - b.period || a.subject.localeCompare(b.subject),
       );
-  }, [practicas, idPrograma, escenariosData]);
+  }, [practicas, idPrograma, escenariosData, responsablesData, responsablesEscenario]);
 
   const numberValue = (value) =>
     Number(String(value ?? "").replace(",", ".").match(/-?\d+(?:\.\d+)?/)?.[0]) || 0;
