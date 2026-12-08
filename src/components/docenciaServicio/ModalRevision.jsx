@@ -11,7 +11,11 @@ import {
   Dialog,
   DialogContentText,
   DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Table,
   TableBody,
   TableCell,
@@ -136,6 +140,7 @@ export default function ModalRevision({
   practicasData = [],
   escenariosData = [],
   docEscenariosData = [],
+  responsablesEscenario = {},
   onSeguimientoChange,
   onBack,
   onFinish,
@@ -149,6 +154,10 @@ export default function ModalRevision({
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [error, setError] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
+  const [responsablesData, setResponsablesData] = useState({});
+  const [notasData, setNotasData] = useState({});
+  const [serviciosData, setServiciosData] = useState({});
+  const [reportScenarioKey, setReportScenarioKey] = useState("all");
 
   const idPrograma = String(
     programa?.id_programa || programa?.idPrograma || programa?.id || "",
@@ -179,8 +188,23 @@ export default function ModalRevision({
         sheetName: "HORARIOS",
         urlEndPoint: `${URL}/docServ`,
       }),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "RESPONSABLES_ESCENARIO",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ status: false, data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "NOTAS_PRACTICA_ESCENARIO",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ status: false, data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "SERVICIOS_PRACTICA_ESCENARIO",
+        urlEndPoint: `${URL}/docServ`,
+      }).catch(() => ({ status: false, data: [] })),
     ])
-      .then(([practicasResponse, escenariosResponse, gruposResponse, horariosResponse]) => {
+      .then(([practicasResponse, escenariosResponse, gruposResponse, horariosResponse, responsablesResponse, notasResponse, serviciosResponse]) => {
         if (!active) return;
         const rows = Array.isArray(practicasResponse?.data)
           ? practicasResponse.data
@@ -267,11 +291,35 @@ export default function ModalRevision({
           expandedRows.length > 0 ? expandedRows : practicasData || [],
         );
         setHorarios(scheduleRows);
+        const nextResponsables = {};
+        (responsablesResponse?.data || [])
+          .filter((row) => firstValue(row, "id_programa", "id programa") === idPrograma)
+          .forEach((row) => {
+            const scenarioCode = firstValue(row, "id_escenario", "id escenario");
+            if (scenarioCode) nextResponsables[scenarioCode] = row;
+          });
+        setResponsablesData(nextResponsables);
+        const groupedDetails = (response, valueNames, idNames = ["id_practica_escenario", "id pratica escenario"]) => {
+          const grouped = {};
+          (response?.data || []).forEach((detail) => {
+            const relation = String(firstValue(detail, ...idNames) || "").trim().toLowerCase();
+            const value = firstValue(detail, ...valueNames);
+            if (!relation || !value) return;
+            if (!grouped[relation]) grouped[relation] = [];
+            grouped[relation].push(value);
+          });
+          return grouped;
+        };
+        setNotasData(groupedDetails(notasResponse, ["nota"], ["id_escenario", "id escenario"]));
+        setServiciosData(groupedDetails(serviciosResponse, ["servicio_dhs", "servicio"]));
       })
       .catch(() => {
         if (active) {
           setPracticas(practicasData || []);
           setHorarios([]);
+          setResponsablesData({});
+          setNotasData({});
+          setServiciosData({});
           setError("No se pudieron cargar nuevamente las prácticas.");
         }
       })
@@ -320,6 +368,7 @@ export default function ModalRevision({
       "PERÍODO ACADÉMICO",
       "NOMBRE DE LA PRÁCTICA FORMATIVA O ROTACIÓN",
       "PARA ESCENARIOS CLÍNICOS, REGISTRE EL NOMBRE DE LOS SERVICIOS HABILITADOS PARA EL DESARROLLO DE LA PRÁCTICA (Incluir número distintivo de habilitación del servicio DHS)",
+      "ACTIVIDADES PARA PROMOVER EL LOGRO DE LOS RESULTADOS DE APRENDIZAJE DEFINIDOS PARA CADA PRÁCTICA FORMATIVA O ROTACIÓN",
       "OBSERVA AL PROFESOR (Duración en semanas)",
       "ACTÚA GUIADO/ASESORADO CON ACOMPAÑAMIENTO DIRECTO DEL DOCENTE (Duración en semanas)",
       "ACTÚA OBSERVADO CON ACOMPAÑAMIENTO DIRECTO DEL PROFESOR (Duración en semanas)",
@@ -672,6 +721,13 @@ export default function ModalRevision({
 
   const scenarioInfo = (row) => {
     const scenarioId = firstValue(row, "id_escenario", "id escenario");
+    const responsible =
+      responsablesData[scenarioId] || responsablesEscenario[scenarioId] || {};
+    const relationId = firstValue(
+      row,
+      "id_practica_escenario",
+      "id pratica escenario",
+    );
     const source =
       (escenariosData || []).find(
         (item) => String(item?.id || "").trim() === scenarioId,
@@ -703,22 +759,21 @@ export default function ModalRevision({
       municipality: value("municipio", "municipio distrito", "distrito"),
       address: value("direccion", "dirección"),
       type: value("tipologia", "tipo", "tipo escenario", "naturaleza"),
-      services: value(
-        "servicios_habilitados",
-        "servicios habilitados",
-        "servicios",
-        "servicios_dhs",
-      ),
+      services:
+        (serviciosData[String(relationId).trim().toLowerCase()] || []).join("\n"),
       nit: value("nit", "NIT"),
-      responsibleName: value(
-        "responsable",
-        "contacto",
-        "nombre_contacto",
-        "nombre responsable",
-      ),
-      responsibleRole: value("cargo", "cargo responsable", "responsable cargo"),
-      phone: value("telefono", "teléfono"),
-      email: value("correo", "email", "correo electrónico"),
+      responsibleName:
+        firstValue(responsible, "coordinacion_nombre", "nombre coordinacion") ||
+        value("responsable", "contacto", "nombre_contacto", "nombre responsable"),
+      responsibleRole:
+        firstValue(responsible, "coordinacion_cargo", "cargo coordinacion") ||
+        value("cargo", "cargo responsable", "responsable cargo"),
+      phone:
+        firstValue(responsible, "coordinacion_telefono", "telefono coordinacion") ||
+        value("telefono", "teléfono"),
+      email:
+        firstValue(responsible, "coordinacion_correo", "correo coordinacion") ||
+        value("correo", "email", "correo electrónico"),
       expiration: value("fecha_fin", "fecha vencimiento", "vigencia_hasta"),
     };
   };
@@ -850,7 +905,7 @@ export default function ModalRevision({
       .sort(
         (a, b) => a.period - b.period || a.subject.localeCompare(b.subject),
       );
-  }, [practicas, idPrograma, escenariosData]);
+  }, [practicas, idPrograma, escenariosData, responsablesData, responsablesEscenario, serviciosData]);
 
   const numberValue = (value) =>
     Number(String(value ?? "").replace(",", ".").match(/-?\d+(?:\.\d+)?/)?.[0]) || 0;
@@ -1067,6 +1122,169 @@ export default function ModalRevision({
     return Array.from(grouped.values());
   }, [rows]);
 
+  const reportRows = useMemo(
+    () =>
+      reportScenarioKey === "all"
+        ? rows
+        : rows.filter((row) => row.scenarioKey === reportScenarioKey),
+    [rows, reportScenarioKey],
+  );
+
+  const reportCompetencyRows = useMemo(() => {
+    const seen = new Set();
+    return reportRows.filter((row) => {
+      const key = `${row.period}|${row.practice}`.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [reportRows]);
+
+  const reportClinicalRows = useMemo(() => {
+    const grouped = new Map();
+    reportRows.forEach((row) => {
+      const info = row.scenarioInfo;
+      if (!/cl[ií]nic/.test(String(info.type || "").toLowerCase())) return;
+      const key = [info.id || info.name, info.sedeName, info.sedeNumber]
+        .join("|")
+        .toLowerCase();
+      const current = grouped.get(key) || {
+        key,
+        scenario: [info.name, info.code && `Código: ${info.code}`]
+          .filter(Boolean)
+          .join(" · "),
+        site: [info.sedeName, info.sedeNumber && `N.° ${info.sedeNumber}`]
+          .filter(Boolean)
+          .join(" · "),
+        location: [info.department, info.municipality, info.address]
+          .filter(Boolean)
+          .join(", "),
+        students: 0,
+      };
+      current.students +=
+        Number(String(row.simultaneousStudents).replace(",", ".")) || 0;
+      grouped.set(key, current);
+    });
+    return Array.from(grouped.values());
+  }, [reportRows]);
+
+  const reportScenarioSections = useMemo(
+    () =>
+      reportScenarioKey === "all"
+        ? scenarioSections
+        : scenarioSections.filter(({ key }) => key === reportScenarioKey),
+    [scenarioSections, reportScenarioKey],
+  );
+
+  const responsibleForScenario = (scenarioId) => {
+    const normalizedId = String(scenarioId || "").trim().toLowerCase();
+    const findResponsible = (source) =>
+      Object.entries(source || {}).find(
+        ([key]) => String(key || "").trim().toLowerCase() === normalizedId,
+      )?.[1] || null;
+    return (
+      findResponsible(responsablesData) ||
+      findResponsible(responsablesEscenario) ||
+      {}
+    );
+  };
+
+  const getSignatureSections = (sections = scenarioSections) => [
+    ...signatureSections,
+    ...sections.map(({ key, info }) => {
+      const responsible = responsibleForScenario(info.id || key);
+      return {
+        title: `${signatureSections[2].title} — ${info.name || "Escenario de práctica"}`,
+        data: {
+          Nombre: firstValue(responsible, "coordinacion_nombre", "nombre coordinacion"),
+          Cargo: firstValue(responsible, "coordinacion_cargo", "cargo coordinacion"),
+          "Teléfono móvil para contacto": firstValue(
+            responsible,
+            "coordinacion_telefono",
+            "telefono coordinacion",
+          ),
+          "Dirección electrónica": firstValue(
+            responsible,
+            "coordinacion_correo",
+            "correo coordinacion",
+          ),
+        },
+      };
+    }),
+  ];
+
+  const relationIdForRow = (row) =>
+    String(
+      row.practiceScenarioId ||
+        firstValue(row, "id_practica_escenario", "id pratica escenario") ||
+        "",
+    ).trim().toLowerCase();
+
+  const scenarioIdForRow = (row) =>
+    String(
+      row.scenarioId || firstValue(row, "id_escenario", "id escenario") || "",
+    ).trim().toLowerCase();
+
+  const updateNote = (relationId, index, value) => {
+    setNotasData((previous) => ({
+      ...previous,
+      [relationId]: (previous[relationId] || [""]).map((note, noteIndex) =>
+        noteIndex === index ? value : note,
+      ),
+    }));
+  };
+
+  const addNote = (relationId) => {
+    setNotasData((previous) => ({
+      ...previous,
+      [relationId]: [...(previous[relationId] || []), ""],
+    }));
+  };
+
+  const removeNote = (relationId, index) => {
+    setNotasData((previous) => ({
+      ...previous,
+      [relationId]: (previous[relationId] || []).filter(
+        (_, noteIndex) => noteIndex !== index,
+      ),
+    }));
+  };
+
+  const persistNotes = async () => {
+    const scenarioIds = Array.from(
+      new Set(rows.map(scenarioIdForRow).filter(Boolean)),
+    );
+    for (const scenarioId of scenarioIds) {
+      const row = rows.find((candidate) => scenarioIdForRow(candidate) === scenarioId) || {};
+      const notes = (notasData[scenarioId] || [])
+        .map((note) => String(note || "").trim())
+        .filter(Boolean);
+      const noteRows = notes.map((note, index) => [
+        `${scenarioId}-NOTA-${index + 1}`,
+        idPrograma,
+        "",
+        "",
+        scenarioId,
+        "",
+        row.scenario || "",
+        note,
+        index + 1,
+      ]);
+      const response = await fetchPostGeneral({
+        dataSend: {
+          targetSheetName: "NOTAS_PRACTICA_ESCENARIO",
+          rows: noteRows,
+          id_programa: idPrograma,
+          id_escenario: scenarioId,
+        },
+        sheetName: "replacePracticaEscenarioDetails",
+        urlEndPoint: `${URL}/replacePracticaEscenarioDetails`,
+      });
+      if (!response?.status) return false;
+    }
+    return true;
+  };
+
   const generateReport = async () => {
     setGeneratingPdf(true);
     try {
@@ -1209,7 +1427,7 @@ export default function ModalRevision({
       y = sectionTitle("II.a. Mapa de prácticas formativas del programa");
       addTable(
         REPORT_COLUMNS.map,
-        rows.map((row) => [
+        reportRows.map((row) => [
           row.period ? toRoman(row.period) : "-",
           text(row.subject),
           text(row.practice),
@@ -1225,7 +1443,7 @@ export default function ModalRevision({
       );
       addTable(
         REPORT_COLUMNS.competencies,
-        competencyRows.map((row) => [
+        reportCompetencyRows.map((row) => [
           row.period ? toRoman(row.period) : "-",
           text(row.practice),
           text(row.competencies),
@@ -1239,7 +1457,7 @@ export default function ModalRevision({
       );
       addTable(
         REPORT_COLUMNS.clinical,
-        clinicalRows.map((row) => [
+        reportClinicalRows.map((row) => [
           text(row.scenario),
           text(row.site),
           text(row.location),
@@ -1267,8 +1485,8 @@ export default function ModalRevision({
       y = sectionTitle(
         "III. INFORMACIÓN ESPECÍFICA DE LAS PRÁCTICAS FORMATIVAS, POR ESCENARIO",
       );
-      scenarioSections.forEach(({ key, info }, scenarioIndex) => {
-        const scenarioRows = rows.filter((row) => row.scenarioKey === key);
+      reportScenarioSections.forEach(({ key, info }, scenarioIndex) => {
+        const scenarioRows = reportRows.filter((row) => row.scenarioKey === key);
         y = sectionTitle(
           `Escenario de práctica ${scenarioIndex + 1}: ${text(info.name)}`,
         );
@@ -1323,7 +1541,10 @@ export default function ModalRevision({
             return [
               row.period ? toRoman(row.period) : "-",
               text(row.practice),
-              text(info.services),
+              text(
+                (serviciosData[String(relationIdForRow(row)).trim().toLowerCase()] || []).join("\n"),
+              ),
+              "-",
               "-",
               "-",
               "-",
@@ -1338,6 +1559,17 @@ export default function ModalRevision({
           }),
           { startY: y, fontSize: 5.5 },
         );
+
+        const scenarioNoteKey = scenarioIdForRow(scenarioRows[0] || {});
+        const reportNotes = (notasData[scenarioNoteKey] || [])
+          .map((note) => String(note || "").trim())
+          .filter(Boolean);
+        if (reportNotes.length) {
+          addParagraphs(
+            reportNotes.map((note) => ["*", note]),
+            cursorY,
+          );
+        }
 
         y = sectionTitle(
           "III.b. Duración y dedicación a las prácticas formativas",
@@ -1370,7 +1602,7 @@ export default function ModalRevision({
         ],
         y,
       );
-      signatureSections.forEach((section) => {
+      getSignatureSections(reportScenarioSections).forEach((section) => {
         if (cursorY > pageHeight - 42) {
           doc.addPage();
           cursorY = 32;
@@ -1787,8 +2019,9 @@ export default function ModalRevision({
                                     </TableCell>
                                     <TableCell>{row.practice || "—"}</TableCell>
                                     <TableCell>
-                                      {info.services || "—"}
+                                      {(serviciosData[String(relationIdForRow(row)).trim().toLowerCase()] || []).join("\n") || "—"}
                                     </TableCell>
+                                    <TableCell>—</TableCell>
                                     <TableCell>—</TableCell>
                                     <TableCell>—</TableCell>
                                     <TableCell>—</TableCell>
@@ -1881,6 +2114,28 @@ export default function ModalRevision({
                         </TableContainer>
                       </AccordionDetails>
                     </Accordion>
+                    <Box sx={{ mt: 2, p: 1.5, border: "1px solid #80cbc4", borderRadius: 1, backgroundColor: "#f4fffd" }}>
+                      <Typography sx={{ fontWeight: 700, color: "#00695c", mb: 1 }}>
+                        Notas del escenario para este anexo técnico
+                      </Typography>
+                      {(() => {
+                        const scenarioId = String(
+                          rows.find((row) => row.scenarioKey === key)?.scenarioId || key || "",
+                        ).trim().toLowerCase();
+                        const notes = notasData[scenarioId] || [""];
+                        return (
+                          <>
+                            {notes.map((note, noteIndex) => (
+                              <Box key={`${scenarioId}-note-${noteIndex}`} sx={{ display: "flex", gap: 1, mb: 1 }}>
+                                <TextField fullWidth size="small" multiline minRows={2} label={`Nota ${noteIndex + 1}`} value={note || ""} onChange={(event) => updateNote(scenarioId, noteIndex, event.target.value)} onBlur={() => persistNotes().catch(() => {})} disabled={readOnly} />
+                                {!readOnly && <Button color="error" onClick={() => { removeNote(scenarioId, noteIndex); setTimeout(() => persistNotes().catch(() => {}), 0); }}>Eliminar</Button>}
+                              </Box>
+                            ))}
+                            {!readOnly && <Button size="small" onClick={() => addNote(scenarioId)}>Agregar nota</Button>}
+                          </>
+                        );
+                      })()}
+                    </Box>
                   </AccordionDetails>
                 </Accordion>
               ))
@@ -1921,7 +2176,7 @@ export default function ModalRevision({
               </Box>
             </Box>
 
-            {signatureSections.map((section) => (
+            {getSignatureSections().map((section) => (
               <Box
                 key={section.title}
                 sx={{
@@ -1970,6 +2225,23 @@ export default function ModalRevision({
         >
           {generatingPdf ? "Generando informe..." : "Generar informe"}
         </Button>
+        <FormControl size="small" sx={{ minWidth: 280 }}>
+          <InputLabel id="report-scenario-label">Escenario del informe</InputLabel>
+          <Select
+            labelId="report-scenario-label"
+            value={reportScenarioKey}
+            label="Escenario del informe"
+            onChange={(event) => setReportScenarioKey(event.target.value)}
+            disabled={generatingPdf || loading}
+          >
+            <MenuItem value="all">Todos los escenarios</MenuItem>
+            {scenarioSections.map(({ key, info }) => (
+              <MenuItem key={key} value={key}>
+                {info.name || "Escenario sin nombre"}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
         {!readOnly && (
           <Button variant="contained" onClick={() => setApprovalOpen(true)}>
             Documento aprobado
@@ -1990,6 +2262,8 @@ export default function ModalRevision({
             variant="contained"
             color="success"
             onClick={async () => {
+              const savedNotes = await persistNotes();
+              if (!savedNotes) return;
               setApprovalOpen(false);
               await onApprove?.();
             }}

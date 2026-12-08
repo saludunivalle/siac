@@ -47,7 +47,19 @@ const ProgramDetails = () => {
   const rowData = location.state;
   console.log("Datos recibidos en ProgramDetails:", rowData);
   const { globalVariable, userEmail } = location.state || {};
-  const [clickedButton, setClickedButton] = useState("crea");
+  const [clickedButton, setClickedButton] = useState(() => {
+    try {
+      const logged = JSON.parse(sessionStorage.getItem("logged") || "[]");
+      const permisos = (Array.isArray(logged) ? logged : [logged])
+        .flatMap((item) => (Array.isArray(item?.permiso) ? item.permiso : [item?.permiso]))
+        .filter(Boolean)
+        .flatMap((permiso) => String(permiso).split(","))
+        .map((permiso) => permiso.trim().toLowerCase());
+      return permisos.includes("convenio docencia servicio") ? "conv" : "crea";
+    } catch {
+      return "crea";
+    }
+  });
   const [reloadSeguimiento, setReloadSeguimiento] = useState(false);
   const [filteredDataSeg, setFilteredDataSeg] = useState(() => {
     const cachedData = localStorage.getItem("filteredDataSeg");
@@ -97,6 +109,9 @@ const ProgramDetails = () => {
   const esDirectorEscuela = permisosNormalizados.includes("director escuela");
   const esDirectorPrograma = permisosNormalizados.includes("director programa");
   const esSistemas = permisosNormalizados.includes("sistemas");
+  const esConvenioDocenciaServicio = permisosNormalizados.includes(
+    "convenio docencia servicio",
+  );
   const escuelaPrograma = rowData?.escuela || rowData?.Escuela || "";
   const nombrePrograma = rowData?.id_programa || "";
 
@@ -158,7 +173,9 @@ const ProgramDetails = () => {
   // Las pestañas de Docencia Servicio y Seguimiento PM no están disponibles
   // para directores, ni siquiera cuando consultan su propio programa.
   const puedeVerDocenciaYSeguimiento =
-    esSistemas || (!esDirectorEscuela && !esDirectorPrograma);
+    esConvenioDocenciaServicio ||
+    esSistemas ||
+    (!esDirectorEscuela && !esDirectorPrograma);
 
   const [options, setOptions] = useState({
     Sede: [],
@@ -536,7 +553,7 @@ const ProgramDetails = () => {
   }, [rowData]);
 
   const handleTabChange = (event, newValue) => {
-    if (newValue === "conv" && !puedeVerDocenciaAprobada) return;
+    if (esConvenioDocenciaServicio && newValue !== "conv") return;
     if (newValue === "Seg" && !puedeVerDocenciaYSeguimiento) {
       return;
     }
@@ -1271,7 +1288,7 @@ const ProgramDetails = () => {
           )}
 
         {/* Solo mostrar tabs si el usuario está logueado y no está en modo solo lectura */}
-        {(!puedesVerSoloBasico || esSistemas) && isUserLoggedIn && (
+        {(!puedesVerSoloBasico || esSistemas || esConvenioDocenciaServicio) && isUserLoggedIn && (
           <Box
             sx={{
               borderBottom: 1,
@@ -1294,13 +1311,17 @@ const ProgramDetails = () => {
               }}
               sx={{ width: "100%" }}
             >
-              <Tab label="CREA" value="crea" sx={tabSx("crea")} />
-              <Tab label="MOD" value="mod" sx={tabSx("mod")} />
-              <Tab label="RRC" value="rrc" sx={tabSx("rrc")} />
-              <Tab label="AAC" value="aac" sx={tabSx("aac")} />
-              <Tab label="RAAC" value="raac" sx={tabSx("raac")} />
+              {!esConvenioDocenciaServicio && (
+                <>
+                  <Tab label="CREA" value="crea" sx={tabSx("crea")} />
+                  <Tab label="MOD" value="mod" sx={tabSx("mod")} />
+                  <Tab label="RRC" value="rrc" sx={tabSx("rrc")} />
+                  <Tab label="AAC" value="aac" sx={tabSx("aac")} />
+                  <Tab label="RAAC" value="raac" sx={tabSx("raac")} />
+                </>
+              )}
 
-              {puedeVerDocenciaYSeguimiento && (
+              {(puedeVerDocenciaYSeguimiento || esConvenioDocenciaServicio) && (
                 <>
                   <Tab
                     label="Docencia Servicio"
@@ -1308,24 +1329,28 @@ const ProgramDetails = () => {
                     onClick={() => setClickedButton("conv")}
                     sx={tabSx("conv")}
                   />
-                  <Tab
-                    label="Seguimiento PM"
-                    value="Seg"
-                    onClick={() => setClickedButton("Seg")}
-                    sx={tabSx("Seg")}
-                  />
+                  {!esConvenioDocenciaServicio && (
+                    <Tab
+                      label="Seguimiento PM"
+                      value="Seg"
+                      onClick={() => setClickedButton("Seg")}
+                      sx={tabSx("Seg")}
+                    />
+                  )}
                 </>
               )}
-              <Tab
-                label="Estadísticas Posgrado"
-                value="estadisticas"
-                sx={tabSx("estadisticas")}
-              />
+              {!esConvenioDocenciaServicio && (
+                <Tab
+                  label="Estadísticas Posgrado"
+                  value="estadisticas"
+                  sx={tabSx("estadisticas")}
+                />
+              )}
             </Tabs>
           </Box>
         )}
         {/* Mostrar el mensaje 'Creado el...' arriba del collapse button SOLO si hay seguimientos de creación Y el programa está en fase 28 */}
-        {(!puedesVerSoloBasico || esSistemas) &&
+        {(!puedesVerSoloBasico || esSistemas || esConvenioDocenciaServicio) &&
           (puedeVerDocenciaYSeguimiento ||
             (clickedButton !== "conv" && clickedButton !== "Seg")) && (
           <>

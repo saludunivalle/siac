@@ -474,6 +474,13 @@ const createScenarioModel = (practice, index = 0) => ({
   localId: `scenario-${Date.now()}-${Math.random()}-${index}`,
   id_escenario: practice?.id_escenario || "",
   nombre_escenario: practice?.nombre_escenario || "",
+  id_practica_escenario: practice?.id_practica_escenario || "",
+  notasEscenario: Array.isArray(practice?.notasEscenario)
+    ? practice.notasEscenario
+    : [""],
+  serviciosClinicos: Array.isArray(practice?.serviciosClinicos)
+    ? practice.serviciosClinicos
+    : [""],
   grupos: [],
 });
 
@@ -675,6 +682,13 @@ export default function ModalAsignaturas({
               : Number(practice.estudiantes_beneficiados) || 0,
           escenarios: (practice.escenarios || []).map((scenario) => ({
             id_escenario: String(scenario.id_escenario || ""),
+            id_practica_escenario: String(scenario.id_practica_escenario || ""),
+            notasEscenario: Array.isArray(scenario.notasEscenario)
+              ? scenario.notasEscenario.map((value) => String(value || ""))
+              : [""],
+            serviciosClinicos: Array.isArray(scenario.serviciosClinicos)
+              ? scenario.serviciosClinicos.map((value) => String(value || ""))
+              : [""],
             grupos: (scenario.grupos || []).map((group) => ({
               grupo: String(group.grupo || ""),
               semana_inicio: Number(group.semana_inicio) || 0,
@@ -752,6 +766,16 @@ export default function ModalAsignaturas({
         sheetName: "PRACTICA_ESCENARIO_GRUPO",
         urlEndPoint: ENDPOINT,
       }).catch(() => ({ data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "NOTAS_PRACTICA_ESCENARIO",
+        urlEndPoint: ENDPOINT,
+      }).catch(() => ({ data: [] })),
+      fetchPostGeneral({
+        dataSend: {},
+        sheetName: "SERVICIOS_PRACTICA_ESCENARIO",
+        urlEndPoint: ENDPOINT,
+      }).catch(() => ({ data: [] })),
     ])
       .then(
         ([
@@ -759,6 +783,8 @@ export default function ModalAsignaturas({
           practicasList,
           escenariosResponse,
           gruposResponse,
+          notasResponse,
+          serviciosResponse,
         ]) => {
           if (!activo) return;
           const data = Array.isArray(responseAsignaturas?.data)
@@ -772,6 +798,22 @@ export default function ModalAsignaturas({
           const groupRows = Array.isArray(gruposResponse?.data)
             ? gruposResponse.data
             : [];
+          const detailMap = (response) => {
+            const map = new Map();
+            (response?.data || []).forEach((detail) => {
+              const relation = String(
+                readColumn(detail, "id_practica_escenario", "id pratica escenario") || "",
+              ).trim().toLowerCase();
+              if (!relation) return;
+              const current = map.get(relation) || [];
+              const value = readColumn(detail, "nota", "servicio_dhs", "servicio");
+              if (String(value || "").trim()) current.push(String(value));
+              map.set(relation, current);
+            });
+            return map;
+          };
+          const notasByRelation = detailMap(notasResponse);
+          const serviciosByRelation = detailMap(serviciosResponse);
           // Las filas de grupo contienen la ficha real que se editó en el
           // primer recorrido. Se usan como fuente principal y se enriquecen
           // con el escenario correspondiente cuando está disponible.
@@ -924,6 +966,8 @@ export default function ModalAsignaturas({
                     "Escenario",
                     "institucion",
                   ),
+                  notasEscenario: notasByRelation.get(String(scenarioRelationId).trim().toLowerCase()) || [""],
+                  serviciosClinicos: serviciosByRelation.get(String(scenarioRelationId).trim().toLowerCase()) || [""],
                   grupos: groups.map((group, groupIndex) => ({
                     localId: `loaded-group-${
                       readColumn(group, "id_practica_escenario_grupo") ||
@@ -1942,6 +1986,36 @@ export default function ModalAsignaturas({
       };
       await upsertRows("PRACTICA_ESCENARIO", scenarioRows);
       await upsertRows("PRACTICA_ESCENARIO_GRUPO", groupRows);
+      for (const [relationId, items] of scenarioGroups.entries()) {
+        const first = items[0];
+        const services = Array.isArray(first.practice.serviciosClinicos)
+          ? first.practice.serviciosClinicos
+              .map((value) => String(value || "").trim())
+              .filter(Boolean)
+          : [];
+        const serviceRows = services.map((service, index) => [
+          `${relationId}-SERV-${index + 1}`,
+          idPrograma,
+          relationId,
+          first.idPractica,
+          first.practice.id_escenario || "",
+          first.practice.nombrePractica || "",
+          first.practice.nombre_escenario || "",
+          service,
+          index + 1,
+        ]);
+        const detailsResponse = await fetchPostGeneral({
+          dataSend: {
+            targetSheetName: "SERVICIOS_PRACTICA_ESCENARIO",
+            rows: serviceRows,
+            id_programa: idPrograma,
+            id_practica_escenario: relationId,
+          },
+          sheetName: "replacePracticaEscenarioDetails",
+          urlEndPoint: "https://siac-server.vercel.app/replacePracticaEscenarioDetails",
+        });
+        if (!detailsResponse?.status) throw new Error("services-save");
+      }
       const updatedRows = rows.map((row) => ({
         ...row,
         id: row.id || newRowIds.get(row.localId) || row.id,
@@ -2504,6 +2578,70 @@ export default function ModalAsignaturas({
                                                     )}
                                                   </Select>
                                                 </FormControl>
+                                                {(() => {
+                                                  const catalogScenario = (escenarios || []).find(
+                                                    (item) => String(item.id) === String(scenario.id_escenario),
+                                                  );
+                                                  const tipologia = String(
+                                                    catalogScenario?.tipologia || catalogScenario?.tipología || "",
+                                                  )
+                                                    .normalize("NFD")
+                                                    .replace(/[\u0300-\u036f]/g, "")
+                                                    .trim()
+                                                    .toLowerCase();
+                                                  if (tipologia !== "clinico") return null;
+                                                  const servicios = Array.isArray(scenario.serviciosClinicos)
+                                                    ? scenario.serviciosClinicos
+                                                    : [""];
+                                                  return (
+                                                    <Box sx={{ mt: 1.5, p: 1.5, border: "1px solid #b39ddb", borderRadius: 1, backgroundColor: "#fbf8ff" }}>
+                                                      <Typography variant="subtitle2" sx={{ mb: 1, color: "#512da8", fontWeight: 700 }}>
+                                                        Servicios habilitados para el desarrollo de la práctica
+                                                      </Typography>
+                                                      {servicios.map((service, serviceIndex) => (
+                                                        <Stack key={`${scenario.localId}-service-${serviceIndex}`} direction="row" spacing={1} sx={{ mb: 1 }}>
+                                                          <TextField
+                                                            fullWidth
+                                                            size="small"
+                                                            label={`Servicio DHS ${serviceIndex + 1}`}
+                                                            value={service || ""}
+                                                            onChange={(event) => {
+                                                              const next = [...servicios];
+                                                              next[serviceIndex] = event.target.value;
+                                                              updateScenario(row.localId, practice.localId, scenario.localId, "serviciosClinicos", next);
+                                                            }}
+                                                            placeholder="Nombre del servicio y número DHS"
+                                                          />
+                                                          <IconButton
+                                                            color="error"
+                                                            onClick={() => updateScenario(
+                                                              row.localId,
+                                                              practice.localId,
+                                                              scenario.localId,
+                                                              "serviciosClinicos",
+                                                              servicios.filter((_, index) => index !== serviceIndex),
+                                                            )}
+                                                          >
+                                                            <DeleteIcon />
+                                                          </IconButton>
+                                                        </Stack>
+                                                      ))}
+                                                      <Button
+                                                        size="small"
+                                                        startIcon={<AddIcon />}
+                                                        onClick={() => updateScenario(
+                                                          row.localId,
+                                                          practice.localId,
+                                                          scenario.localId,
+                                                          "serviciosClinicos",
+                                                          [...servicios, ""],
+                                                        )}
+                                                      >
+                                                        Agregar servicio habilitado
+                                                      </Button>
+                                                    </Box>
+                                                  );
+                                                })()}
                                                 <Box
                                                   sx={{
                                                     mt: 1.5,

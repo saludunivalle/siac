@@ -84,7 +84,8 @@ const Sidebar = ({ isCargo }) => {
 
   const hideActivitiesReport =
     hasPermission("Director Escuela") || hasPermission("Director Programa");
-  const hideDocenciaSeguimiento = hideActivitiesReport;
+  const hideDocenciaSeguimiento =
+    hideActivitiesReport && !hasPermission("Convenio Docencia Servicio");
   // En dispositivos móviles, comenzar con el sidebar cerrado
   useEffect(() => {
     if (isMobile) {
