@@ -552,12 +552,14 @@ const ProgramDetails = () => {
     }
   }, [rowData]);
 
-  const handleTabChange = (event, newValue) => {
-    if (esConvenioDocenciaServicio && newValue !== "conv") return;
-    if (newValue === "Seg" && !puedeVerDocenciaYSeguimiento) {
-      return;
-    }
-    setClickedButton(newValue);
+  const selectProgramTab = (tab) => {
+    if (esConvenioDocenciaServicio && tab !== "conv") return;
+    if (tab === "Seg" && !puedeVerDocenciaYSeguimiento) return;
+    setClickedButton(tab);
+  };
+
+  const handleTabChange = (_event, newValue) => {
+    selectProgramTab(newValue);
   };
 
   //  Función para obtener el color de fondo de los botones de seguimiento
@@ -1313,11 +1315,11 @@ const ProgramDetails = () => {
             >
               {!esConvenioDocenciaServicio && (
                 <>
-                  <Tab label="CREA" value="crea" sx={tabSx("crea")} />
-                  <Tab label="MOD" value="mod" sx={tabSx("mod")} />
-                  <Tab label="RRC" value="rrc" sx={tabSx("rrc")} />
-                  <Tab label="AAC" value="aac" sx={tabSx("aac")} />
-                  <Tab label="RAAC" value="raac" sx={tabSx("raac")} />
+                  <Tab label="CREA" value="crea" onClick={() => selectProgramTab("crea")} sx={tabSx("crea")} />
+                  <Tab label="MOD" value="mod" onClick={() => selectProgramTab("mod")} sx={tabSx("mod")} />
+                  <Tab label="RRC" value="rrc" onClick={() => selectProgramTab("rrc")} sx={tabSx("rrc")} />
+                  <Tab label="AAC" value="aac" onClick={() => selectProgramTab("aac")} sx={tabSx("aac")} />
+                  <Tab label="RAAC" value="raac" onClick={() => selectProgramTab("raac")} sx={tabSx("raac")} />
                 </>
               )}
 
@@ -1326,14 +1328,14 @@ const ProgramDetails = () => {
                   <Tab
                     label="Docencia Servicio"
                     value="conv"
-                    onClick={() => setClickedButton("conv")}
+                    onClick={() => selectProgramTab("conv")}
                     sx={tabSx("conv")}
                   />
                   {!esConvenioDocenciaServicio && (
                     <Tab
                       label="Seguimiento PM"
                       value="Seg"
-                      onClick={() => setClickedButton("Seg")}
+                      onClick={() => selectProgramTab("Seg")}
                       sx={tabSx("Seg")}
                     />
                   )}
@@ -1343,6 +1345,7 @@ const ProgramDetails = () => {
                 <Tab
                   label="Estadísticas Posgrado"
                   value="estadisticas"
+                  onClick={() => selectProgramTab("estadisticas")}
                   sx={tabSx("estadisticas")}
                 />
               )}
