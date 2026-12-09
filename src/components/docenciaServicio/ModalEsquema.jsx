@@ -430,6 +430,7 @@ export default function ModalEsquema({
   periodosSeleccionados = [],
   onSaved,
   embedded = false,
+  readOnly = false,
 }) {
   const idPrograma = String(
     val(programa, "id_programa", "idPrograma", "id", "ID_PROGRAMA") ||
@@ -1889,6 +1890,7 @@ export default function ModalEsquema({
                                     size="small"
                                     variant="text"
                                     onClick={() => addLineToSubject(s.id)}
+                                    disabled={readOnly}
                                     title="Agregar línea simultánea para esta asignatura"
                                     sx={{
                                       minWidth: "auto",
@@ -1958,15 +1960,18 @@ export default function ModalEsquema({
                                   <Box
                                     key={w}
                                     title={fullTitle}
-                                    draggable={Boolean(b && !b.isLocked)}
+                                    draggable={Boolean(b && !b.isLocked && !readOnly)}
                                     onDragStart={() =>
+                                      !readOnly &&
                                       b &&
                                       !b.isLocked &&
                                       setDrag({ ...b, targetSubject: s })
                                     }
-                                    onDragOver={(e) => e.preventDefault()}
+                                    onDragOver={(e) => {
+                                      if (!readOnly) e.preventDefault();
+                                    }}
                                     onDrop={() => {
-                                      if (drag && !b?.isLocked) {
+                                      if (!readOnly && drag && !b?.isLocked) {
                                         if (
                                           drag.targetSubject &&
                                           !isSubjectMatch(drag.targetSubject, s)
@@ -2106,12 +2111,12 @@ export default function ModalEsquema({
           Atrás
         </Button>
         <Box sx={{ flexGrow: 1 }} />
-        <Button onClick={onClose}>Cancelar</Button>
+        {!readOnly && <Button onClick={onClose}>Cancelar</Button>}
         <Button
           variant="contained"
           startIcon={<SaveIcon />}
           onClick={save}
-          disabled={saving || loading}
+          disabled={readOnly || saving || loading}
           sx={{ textTransform: "none" }}
         >
           {saving

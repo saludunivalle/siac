@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
@@ -45,7 +45,13 @@ import ModalEsquema from "./docenciaServicio/ModalEsquema";
 import ModalHorarios from "./docenciaServicio/ModalHorarios";
 import ModalRevision from "./docenciaServicio/ModalRevision";
 
-const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
+const DocenciaServicio = ({
+  soloLectura = false,
+  programaInicial = null,
+  modoRevisionPendiente = false,
+  onExitRevision,
+  embedded = false,
+}) => {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -227,6 +233,8 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   });
   const [touchedAnexoFields, setTouchedAnexoFields] = useState({});
   const [asignaturasConfiguradas, setAsignaturasConfiguradas] = useState([]);
+  const [asignaturasCargadas, setAsignaturasCargadas] = useState(false);
+  const pendingReviewTargetStepRef = useRef(null);
   const [modoDetalleListo, setModoDetalleListo] = useState(!soloLectura);
   const [anexoDirty, setAnexoDirty] = useState(() => {
     try {
@@ -1728,6 +1736,15 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
   const getAnexoId = (anexo) =>
     anexo?.id || anexo?.ID || anexo?.id_anexo || anexo?.ID_ANEXO || "";
 
+  const handleAsignaturasLoaded = useCallback((rows) => {
+    setAsignaturasConfiguradas(rows);
+    setAsignaturasCargadas(true);
+    if (pendingReviewTargetStepRef.current !== null) {
+      setWizardStep(pendingReviewTargetStepRef.current);
+      pendingReviewTargetStepRef.current = null;
+    }
+  }, []);
+
   const abrirAnexoDesdeEstado = (anexo) => {
     const idPrograma = getAnexoProgramId(anexo);
     const programa = (programasData || []).find(
@@ -1738,8 +1755,28 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
     if (!programa) return;
 
     handleProgramaChange(null, programa);
+    setAsignaturasConfiguradas([]);
+    setAsignaturasCargadas(false);
+    pendingReviewTargetStepRef.current = null;
     setWizardStep(0);
     setShowAnexoForm(true);
+    navigate("/docencia-servicio/formulario-anexo");
+  };
+
+  const iniciarNuevoAnexo = () => {
+    setAnexoFormData({ ...initialAnexoFormData });
+    setWizardStep(0);
+    setAnexoDirty(false);
+    setTouchedAnexoFields({});
+    setAsignaturasConfiguradas([]);
+    setAsignaturasCargadas(false);
+    pendingReviewTargetStepRef.current = null;
+    setPeriodosFromPracticas(null);
+    setEscenariosProgramaData([]);
+    setResponsablesEscenario({});
+    setShowAnexoForm(false);
+    lastInitializedProgIdRef.current = null;
+    sessionStorage.removeItem(WIZARD_STORAGE_KEY);
     navigate("/docencia-servicio/formulario-anexo");
   };
 
@@ -1755,13 +1792,22 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
       (item) => String(item.id_programa || item.id || item.ID) === String(idPrograma),
     );
     const anexo = getAnexoForProgram(idPrograma);
-    if (programa && anexo && anexoEstaAprobado(anexo)) {
+    const aprobado = anexoEstaAprobado(anexo);
+    if (programa && anexo && (aprobado || modoRevisionPendiente)) {
       handleProgramaChange(null, programa);
       setShowAnexoForm(true);
-      setWizardStep(5);
+      setWizardStep(aprobado ? 5 : 0);
     }
     setModoDetalleListo(true);
-  }, [soloLectura, programaInicial, anexos, programasData]);
+  }, [soloLectura, programaInicial, anexos, programasData, modoRevisionPendiente]);
+
+  const salirDeRevision = () => {
+    if (modoRevisionPendiente && onExitRevision) {
+      onExitRevision();
+      return;
+    }
+    navigate("/docencia-servicio");
+  };
 
   const toInputDate = (value) => {
     const text = String(value || "").trim();
@@ -3356,9 +3402,20 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                       color: "#1b5e20",
                     }}
                   >
-                    Nuevo Anexo Técnico de Docencia-Servicio
+                    {soloLectura
+                      ? "Anexo Técnico de Docencia-Servicio"
+                      : "Nuevo Anexo Técnico de Docencia-Servicio"}
                   </Typography>
 
+                  <fieldset
+                    disabled={soloLectura || anexoEstaAprobado(anexoFormData)}
+                    style={{
+                      border: 0,
+                      margin: 0,
+                      minWidth: 0,
+                      padding: 0,
+                    }}
+                  >
                   <FormGroup sx={{ gap: 2.5 }}>
                     {/* ── SECCIÓN 1: Institución y Programa Académico ── */}
                     <Box
@@ -4143,6 +4200,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
                         })()}
                     </Box>
                   </FormGroup>
+                  </fieldset>
 
                   <Box
                     sx={{ display: activeWizardStep === null ? "flex" : "none", gap: 2, justifyContent: "center", marginTop: 3 }}
@@ -4235,7 +4293,18 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
       setWizardStep((step) => Math.min(step + 1, steps.length - 1));
     };
     const handleStepSelect = async (targetStep) => {
-      if (targetStep === wizardStep || soloLectura || anexoEstaAprobado(anexoFormData)) return;
+      if (targetStep === wizardStep || anexoEstaAprobado(anexoFormData)) return;
+      if (soloLectura) {
+        if (modoRevisionPendiente) {
+          if (targetStep >= 2 && !asignaturasCargadas) {
+            pendingReviewTargetStepRef.current = targetStep;
+            setWizardStep(1);
+          } else {
+            setWizardStep(targetStep);
+          }
+        }
+        return;
+      }
       if (targetStep >= 2 && !anexoFormData.programaSeleccionado) {
         alert("Selecciona el programa académico para continuar.");
         return;
@@ -4291,9 +4360,11 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
     return (
       <Box sx={{ width: "100%", maxWidth: "100%", boxSizing: "border-box", mx: "auto", pb: 4, overflowX: "hidden" }}>
         <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3, gap: 2, flexWrap: "wrap" }}>
-          <Button variant="outlined" onClick={() => navigate("/docencia-servicio")}>← Volver</Button>
+          <Button variant="outlined" onClick={salirDeRevision}>← Volver</Button>
           <Typography variant="h5" sx={{ fontWeight: 700, color: "#1b5e20" }}>
-            Nuevo Convenio Docencia-Servicio
+            {modoRevisionPendiente
+              ? "Revisión del Anexo Técnico"
+              : "Nuevo Convenio Docencia-Servicio"}
           </Typography>
           <Box sx={{ width: 100 }} />
         </Box>
@@ -4319,11 +4390,13 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
             practicasData={practicasData}
             escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
             periodosSeleccionados={anexoFormData.periodos_pract_formativas}
-            onClose={() => navigate("/docencia-servicio")}
+            onClose={salirDeRevision}
             onBack={() => setWizardStep(0)}
+            onLoaded={handleAsignaturasLoaded}
             onSaved={(savedRows) => {
               if (Array.isArray(savedRows) && savedRows.length > 0) {
                 setAsignaturasConfiguradas(savedRows);
+                setAsignaturasCargadas(true);
               }
               fetchPracticas();
               setWizardStep(2);
@@ -4340,7 +4413,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
             practicasData={practicasData}
             escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
             periodosSeleccionados={anexoFormData.periodos_pract_formativas}
-            onClose={() => navigate("/docencia-servicio")}
+            onClose={salirDeRevision}
             onBack={() => setWizardStep(1)}
             onSaved={() => setWizardStep(3)}
             readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
@@ -4354,7 +4427,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
             asignaturasData={asignaturasConfiguradas}
             escenariosData={escenariosData && escenariosData.length > 0 ? escenariosData : data}
             periodosSeleccionados={anexoFormData.periodos_pract_formativas}
-            onClose={() => navigate("/docencia-servicio")}
+            onClose={salirDeRevision}
             onBack={() => setWizardStep(2)}
           onSaved={() => setWizardStep(4)}
           readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
@@ -4850,12 +4923,14 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
 
   return (
     <>
-      <Header />
-      <Sidebar isCargo={isCargo} />
+      {!embedded && <Header />}
+      {!embedded && <Sidebar isCargo={isCargo} />}
       <Box
-        className={isVistaAnexo ? undefined : "content-with-sidebar"}
+        className={!embedded && !isVistaAnexo ? "content-with-sidebar" : undefined}
         sx={
-          isVistaAnexo
+          embedded
+            ? { width: "100%", boxSizing: "border-box" }
+            : isVistaAnexo
             ? {
                 ml: { xs: 0, md: "48px" },
                 width: { xs: "100%", md: "calc(100% - 48px)" },
@@ -4868,13 +4943,17 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
         <Box
           sx={{
             width: "100%",
-            maxWidth: isVistaAnexo ? "1450px" : isVistaEscenario ? "1100px" : "1100px",
+            maxWidth: embedded
+              ? "100%"
+              : isVistaAnexo
+                ? "1450px"
+                : "1100px",
             boxSizing: "border-box",
             overflowX: "hidden",
             mx: "auto",
             px: { xs: 2, sm: 3, md: 4 },
-            mt: 2,
-            ...(isVistaAnexo
+            mt: embedded ? 0 : 2,
+            ...(embedded || isVistaAnexo
               ? {}
               : {
                   ml: { xs: "auto", md: 0 },
@@ -4885,7 +4964,9 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
           }}
         >
           {isVistaAnexo || soloLectura ? (
-            soloLectura && !anexoEstaAprobado(anexoFormData) ? (
+            soloLectura &&
+            !anexoEstaAprobado(anexoFormData) &&
+            !modoRevisionPendiente ? (
               modoDetalleListo ? (
                 <Typography sx={{ textAlign: "center", mt: 4 }}>
                   Este programa no tiene un anexo técnico de Docencia Servicio aprobado.
@@ -5157,7 +5238,7 @@ const DocenciaServicio = ({ soloLectura = false, programaInicial = null }) => {
               >
                 <Button
                   variant="contained"
-                  onClick={() => navigate("/docencia-servicio/formulario-anexo")}
+                  onClick={iniciarNuevoAnexo}
                   sx={{ mb: 2 }}
                 >
                   Añadir Anexo Convenio D.S.

@@ -28,6 +28,7 @@ import {
   Typography,
   Backdrop,
   CircularProgress,
+  Chip,
 } from "@mui/material";
 import { Timeline as TimelineIcon } from "@mui/icons-material";
 import { format } from "date-fns";
@@ -51,7 +52,9 @@ const ProgramDetails = () => {
     try {
       const logged = JSON.parse(sessionStorage.getItem("logged") || "[]");
       const permisos = (Array.isArray(logged) ? logged : [logged])
-        .flatMap((item) => (Array.isArray(item?.permiso) ? item.permiso : [item?.permiso]))
+        .flatMap((item) =>
+          Array.isArray(item?.permiso) ? item.permiso : [item?.permiso],
+        )
         .filter(Boolean)
         .flatMap((permiso) => String(permiso).split(","))
         .map((permiso) => permiso.trim().toLowerCase());
@@ -75,7 +78,9 @@ const ProgramDetails = () => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [docenciaAprobada, setDocenciaAprobada] = useState(null);
+  const [docenciaAnexo, setDocenciaAnexo] = useState(null);
   const [docenciaError, setDocenciaError] = useState(false);
+  const [revisarAnexoPendiente, setRevisarAnexoPendiente] = useState(false);
 
   // Verificar si el usuario está logueado
   const isUserLoggedIn = Boolean(Cookies.get("token"));
@@ -119,11 +124,14 @@ const ProgramDetails = () => {
     const idPrograma = rowData?.id_programa || rowData?.id || rowData?.ID;
     if (!idPrograma) {
       setDocenciaAprobada(false);
+      setDocenciaAnexo(null);
       setDocenciaError(false);
       return;
     }
     setDocenciaAprobada(null);
+    setDocenciaAnexo(null);
     setDocenciaError(false);
+    setRevisarAnexoPendiente(false);
     let active = true;
     fetchPostGeneral({
       dataSend: {},
@@ -134,12 +142,17 @@ const ProgramDetails = () => {
         if (!active) return;
         const anexo = (response?.data || []).find(
           (item) =>
-            String(item.id_programa || item.ID_PROGRAMA || item["id programa"] || "").trim() ===
-            String(idPrograma).trim(),
+            String(
+              item.id_programa || item.ID_PROGRAMA || item["id programa"] || "",
+            ).trim() === String(idPrograma).trim(),
         );
+        setDocenciaAnexo(anexo || null);
         setDocenciaAprobada(
-          /^(aprobado|aprobada|si|sí|true)$/i.test(
-            String(anexo?.estado_aprobacion || anexo?.aprobado || "").trim(),
+          Boolean(
+            anexo &&
+            /^(aprobado|aprobada|si|sí|true)$/i.test(
+              String(anexo.estado_aprobacion || anexo.aprobado || "").trim(),
+            ),
           ),
         );
       })
@@ -1290,218 +1303,281 @@ const ProgramDetails = () => {
           )}
 
         {/* Solo mostrar tabs si el usuario está logueado y no está en modo solo lectura */}
-        {(!puedesVerSoloBasico || esSistemas || esConvenioDocenciaServicio) && isUserLoggedIn && (
-          <Box
-            sx={{
-              borderBottom: 1,
-              borderColor: "divider",
-              display: "flex",
-              marginLeft: "5px",
-              marginRight: "20px",
-            }}
-          >
-            <Tabs
-              value={clickedButton}
-              onChange={handleTabChange}
-              aria-label="Proceso Tabs"
-              variant="scrollable"
-              scrollButtons="auto"
-              TabIndicatorProps={{
-                style: {
-                  display: "none",
-                },
+        {(!puedesVerSoloBasico || esSistemas || esConvenioDocenciaServicio) &&
+          isUserLoggedIn && (
+            <Box
+              sx={{
+                borderBottom: 1,
+                borderColor: "divider",
+                display: "flex",
+                marginLeft: "5px",
+                marginRight: "20px",
               }}
-              sx={{ width: "100%" }}
             >
-              {!esConvenioDocenciaServicio && (
-                <>
-                  <Tab label="CREA" value="crea" onClick={() => selectProgramTab("crea")} sx={tabSx("crea")} />
-                  <Tab label="MOD" value="mod" onClick={() => selectProgramTab("mod")} sx={tabSx("mod")} />
-                  <Tab label="RRC" value="rrc" onClick={() => selectProgramTab("rrc")} sx={tabSx("rrc")} />
-                  <Tab label="AAC" value="aac" onClick={() => selectProgramTab("aac")} sx={tabSx("aac")} />
-                  <Tab label="RAAC" value="raac" onClick={() => selectProgramTab("raac")} sx={tabSx("raac")} />
-                </>
-              )}
-
-              {(puedeVerDocenciaYSeguimiento || esConvenioDocenciaServicio) && (
-                <>
-                  <Tab
-                    label="Docencia Servicio"
-                    value="conv"
-                    onClick={() => selectProgramTab("conv")}
-                    sx={tabSx("conv")}
-                  />
-                  {!esConvenioDocenciaServicio && (
+              <Tabs
+                value={clickedButton}
+                onChange={handleTabChange}
+                aria-label="Proceso Tabs"
+                variant="scrollable"
+                scrollButtons="auto"
+                TabIndicatorProps={{
+                  style: {
+                    display: "none",
+                  },
+                }}
+                sx={{ width: "100%" }}
+              >
+                {!esConvenioDocenciaServicio && (
+                  <>
                     <Tab
-                      label="Seguimiento PM"
-                      value="Seg"
-                      onClick={() => selectProgramTab("Seg")}
-                      sx={tabSx("Seg")}
+                      label="CREA"
+                      value="crea"
+                      onClick={() => selectProgramTab("crea")}
+                      sx={tabSx("crea")}
                     />
-                  )}
-                </>
-              )}
-              {!esConvenioDocenciaServicio && (
-                <Tab
-                  label="Estadísticas Posgrado"
-                  value="estadisticas"
-                  onClick={() => selectProgramTab("estadisticas")}
-                  sx={tabSx("estadisticas")}
-                />
-              )}
-            </Tabs>
-          </Box>
-        )}
+                    <Tab
+                      label="MOD"
+                      value="mod"
+                      onClick={() => selectProgramTab("mod")}
+                      sx={tabSx("mod")}
+                    />
+                    <Tab
+                      label="RRC"
+                      value="rrc"
+                      onClick={() => selectProgramTab("rrc")}
+                      sx={tabSx("rrc")}
+                    />
+                    <Tab
+                      label="AAC"
+                      value="aac"
+                      onClick={() => selectProgramTab("aac")}
+                      sx={tabSx("aac")}
+                    />
+                    <Tab
+                      label="RAAC"
+                      value="raac"
+                      onClick={() => selectProgramTab("raac")}
+                      sx={tabSx("raac")}
+                    />
+                  </>
+                )}
+
+                {(puedeVerDocenciaYSeguimiento ||
+                  esConvenioDocenciaServicio) && (
+                  <>
+                    <Tab
+                      label="Docencia Servicio"
+                      value="conv"
+                      onClick={() => selectProgramTab("conv")}
+                      sx={tabSx("conv")}
+                    />
+                    {!esConvenioDocenciaServicio && (
+                      <Tab
+                        label="Seguimiento PM"
+                        value="Seg"
+                        onClick={() => selectProgramTab("Seg")}
+                        sx={tabSx("Seg")}
+                      />
+                    )}
+                  </>
+                )}
+                {!esConvenioDocenciaServicio && (
+                  <Tab
+                    label="Estadísticas Posgrado"
+                    value="estadisticas"
+                    onClick={() => selectProgramTab("estadisticas")}
+                    sx={tabSx("estadisticas")}
+                  />
+                )}
+              </Tabs>
+            </Box>
+          )}
         {/* Mostrar el mensaje 'Creado el...' arriba del collapse button SOLO si hay seguimientos de creación Y el programa está en fase 28 */}
         {(!puedesVerSoloBasico || esSistemas || esConvenioDocenciaServicio) &&
           (puedeVerDocenciaYSeguimiento ||
             (clickedButton !== "conv" && clickedButton !== "Seg")) && (
-          <>
-            {clickedButton === "crea" &&
-            seguimientosCreacion.length > 0 &&
-            fase28Data &&
-            isValidValue(formData["Fecha registro SNIES"]) &&
-            isValidValue(formData["Enlace resolución"]) &&
-            isValidValue(fase28Data.fecha) ? (
-              <div
-                className="about-program-section"
-                style={{
-                  display: "flex",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  marginTop: "30px",
-                  textAlign: "center",
-                  flexDirection: "column",
-                }}
-              >
-                <div className="about-program">
-                  Creado el {fase28Data.fecha} con la resolución&nbsp;
-                  <span>
-                    <a
-                      href={formData["Enlace resolución"]}
-                      target="_blank"
-                      rel="noopener noreferrer"
+            <>
+              {clickedButton === "crea" &&
+              seguimientosCreacion.length > 0 &&
+              fase28Data &&
+              isValidValue(formData["Fecha registro SNIES"]) &&
+              isValidValue(formData["Enlace resolución"]) &&
+              isValidValue(fase28Data.fecha) ? (
+                <div
+                  className="about-program-section"
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    marginTop: "30px",
+                    textAlign: "center",
+                    flexDirection: "column",
+                  }}
+                >
+                  <div className="about-program">
+                    Creado el {fase28Data.fecha} con la resolución&nbsp;
+                    <span>
+                      <a
+                        href={formData["Enlace resolución"]}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          color: "#1976d2",
+                          textDecoration: "underline",
+                          fontWeight: 500,
+                        }}
+                      >
+                        Enlace
+                      </a>
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+
+              {clickedButton === "crea" ? (
+                !showSeguimientoCreacion ? (
+                  formData["Fecha registro SNIES"] &&
+                  formData["Fecha registro SNIES"] !== "N/A" &&
+                  formData["Enlace resolución"] &&
+                  formData["Enlace resolución"] !== "N/A" ? (
+                    <div
+                      className="about-program-section"
                       style={{
-                        color: "#1976d2",
-                        textDecoration: "underline",
-                        fontWeight: 500,
+                        display: "flex",
+                        justifyContent: "center",
+                        alignItems: "center",
+                        marginTop: "60px",
+                        textAlign: "center",
+                        flexDirection: "column",
                       }}
                     >
-                      Enlace
-                    </a>
-                  </span>
-                </div>
-              </div>
-            ) : null}
-
-            {clickedButton === "crea" ? (
-              !showSeguimientoCreacion ? (
-                formData["Fecha registro SNIES"] &&
-                formData["Fecha registro SNIES"] !== "N/A" &&
-                formData["Enlace resolución"] &&
-                formData["Enlace resolución"] !== "N/A" ? (
-                  <div
-                    className="about-program-section"
-                    style={{
-                      display: "flex",
-                      justifyContent: "center",
-                      alignItems: "center",
-                      marginTop: "60px",
-                      textAlign: "center",
-                      flexDirection: "column",
-                    }}
-                  >
-                    <div className="about-program">
-                      Creado el {formData["Fecha registro SNIES"] || "N/A"} con
-                      la resolución&nbsp;
-                      <span>
-                        {formData["Enlace resolución"] ? (
-                          <a
-                            href={formData["Enlace resolución"]}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{
-                              color: "#1976d2",
-                              textDecoration: "underline",
-                              fontWeight: 500,
-                            }}
-                          >
-                            Enlace
-                          </a>
-                        ) : (
-                          "N/A"
-                        )}
-                      </span>
+                      <div className="about-program">
+                        Creado el {formData["Fecha registro SNIES"] || "N/A"}{" "}
+                        con la resolución&nbsp;
+                        <span>
+                          {formData["Enlace resolución"] ? (
+                            <a
+                              href={formData["Enlace resolución"]}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                color: "#1976d2",
+                                textDecoration: "underline",
+                                fontWeight: 500,
+                              }}
+                            >
+                              Enlace
+                            </a>
+                          ) : (
+                            "N/A"
+                          )}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ) : null
+                  ) : null
+                ) : (
+                  <Seguimiento
+                    handleButtonClick={clickedButton}
+                    key={reloadSeguimiento}
+                    fechavencrc={rowData.fechavencrc}
+                    soloLectura={soloLectura}
+                    rowData={{
+                      ...rowData,
+                      id_programa:
+                        rowData.id_programa ||
+                        rowData.id ||
+                        rowData.ID ||
+                        "N/A",
+                    }}
+                  />
+                )
+              ) : clickedButton === "estadisticas" ? (
+                <Box
+                  sx={{
+                    width: "95%",
+                    maxWidth: "none",
+                    margin: "0 auto",
+                    marginLeft: "auto",
+                    marginRight: "auto",
+                    position: "relative",
+                    display: "flex",
+                    justifyContent: "center",
+                  }}
+                >
+                  <EstadisticasPrograma programaAcademico={programaAcademico} />
+                </Box>
+              ) : clickedButton === "conv" ? (
+                docenciaError ? (
+                  <Typography color="error" sx={{ textAlign: "center", mt: 4 }}>
+                    No se pudo verificar el estado del anexo técnico.
+                  </Typography>
+                ) : docenciaAprobada === null ? (
+                  <Typography sx={{ textAlign: "center", mt: 4 }}>
+                    Verificando el estado del anexo técnico...
+                  </Typography>
+                ) : docenciaAprobada ? (
+                  <DocenciaServicio
+                    soloLectura
+                    embedded
+                    programaInicial={{
+                      ...rowData,
+                      id_programa:
+                        rowData.id_programa || rowData.id || rowData.ID,
+                    }}
+                  />
+                ) : docenciaAnexo ? (
+                  <Box sx={{ mt: 4, textAlign: "center" }}>
+                    <Chip label="Pendiente de aprobación" color="warning" />
+                    <Typography sx={{ mt: 1 }}>
+                      El anexo técnico de este programa está pendiente.
+                    </Typography>
+                    {revisarAnexoPendiente ? (
+                      <DocenciaServicio
+                        soloLectura
+                        embedded
+                        modoRevisionPendiente
+                        onExitRevision={() => setRevisarAnexoPendiente(false)}
+                        programaInicial={{
+                          ...rowData,
+                          id_programa:
+                            rowData.id_programa || rowData.id || rowData.ID,
+                        }}
+                      />
+                    ) : (
+                      <Button
+                        variant="outlined"
+                        sx={{ mt: 2 }}
+                        onClick={() => setRevisarAnexoPendiente(true)}
+                      >
+                        Revisar proceso
+                      </Button>
+                    )}
+                  </Box>
+                ) : (
+                  <Typography sx={{ textAlign: "center", mt: 4 }}>
+                    Aún no hay un anexo técnico para este programa.
+                  </Typography>
+                )
               ) : (
-                <Seguimiento
-                  handleButtonClick={clickedButton}
-                  key={reloadSeguimiento}
-                  fechavencrc={rowData.fechavencrc}
-                  soloLectura={soloLectura}
-                  rowData={{
-                    ...rowData,
-                    id_programa:
-                      rowData.id_programa || rowData.id || rowData.ID || "N/A",
-                  }}
-                />
-              )
-            ) : clickedButton === "estadisticas" ? (
-              <Box
-                sx={{
-                  width: "95%",
-                  maxWidth: "none",
-                  margin: "0 auto",
-                  marginLeft: "auto",
-                  marginRight: "auto",
-                  position: "relative",
-                  display: "flex",
-                  justifyContent: "center",
-                }}
-              >
-                <EstadisticasPrograma programaAcademico={programaAcademico} />
-              </Box>
-            ) : clickedButton === "conv" ? (
-              docenciaError ? (
-                <Typography color="error" sx={{ textAlign: "center", mt: 4 }}>
-                  No se pudo verificar si hay un anexo técnico aprobado.
-                </Typography>
-              ) : docenciaAprobada === null ? (
-                <Typography sx={{ textAlign: "center", mt: 4 }}>
-                  Verificando si hay un anexo técnico aprobado...
-                </Typography>
-              ) : docenciaAprobada ? (
-                <DocenciaServicio
-                  soloLectura
-                  programaInicial={{
-                    ...rowData,
-                    id_programa: rowData.id_programa || rowData.id || rowData.ID,
-                  }}
-                />
-              ) : (
-                <Typography sx={{ textAlign: "center", mt: 4 }}>
-                  Aún no hay un anexo técnico aprobado para este programa.
-                </Typography>
-              )
-            ) : (
-              isUserLoggedIn && (
-                <Seguimiento
-                  handleButtonClick={clickedButton}
-                  key={reloadSeguimiento}
-                  fechavencrc={rowData.fechavencrc}
-                  soloLectura={soloLectura}
-                  rowData={{
-                    ...rowData,
-                    id_programa:
-                      rowData.id_programa || rowData.id || rowData.ID || "N/A",
-                  }}
-                />
-              )
-            )}
-          </>
-        )}
+                isUserLoggedIn && (
+                  <Seguimiento
+                    handleButtonClick={clickedButton}
+                    key={reloadSeguimiento}
+                    fechavencrc={rowData.fechavencrc}
+                    soloLectura={soloLectura}
+                    rowData={{
+                      ...rowData,
+                      id_programa:
+                        rowData.id_programa ||
+                        rowData.id ||
+                        rowData.ID ||
+                        "N/A",
+                    }}
+                  />
+                )
+              )}
+            </>
+          )}
       </div>
 
       {/* Cuadro informativo de documentos requeridos, solo si la tab tiene info de seguimiento */}

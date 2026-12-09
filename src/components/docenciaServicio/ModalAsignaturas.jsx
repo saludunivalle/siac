@@ -636,7 +636,9 @@ export default function ModalAsignaturas({
   escenariosData = [],
   periodosSeleccionados = [],
   onSaved,
+  onLoaded,
   embedded = false,
+  readOnly = false,
 }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -1231,6 +1233,7 @@ export default function ModalAsignaturas({
           const mergedRows = [...existingRows, ...practicasRowsToAdd];
           initialSnapshotRef.current = serializeAsignaturasSnapshot(mergedRows);
           setRows(mergedRows);
+          onLoaded?.(mergedRows);
           setPeriodoActivo(0);
         },
       )
@@ -1243,7 +1246,7 @@ export default function ModalAsignaturas({
     return () => {
       activo = false;
     };
-  }, [open, idPrograma, totalPeriodos, semanasPeriodo, practicasData]);
+  }, [open, idPrograma, totalPeriodos, semanasPeriodo, practicasData, onLoaded]);
 
   useEffect(() => {
     if (escenariosData && escenariosData.length > 0) {
@@ -1666,6 +1669,7 @@ export default function ModalAsignaturas({
     );
 
   const handleSave = async () => {
+    if (readOnly) return;
     setError("");
     const isLastPeriod = esUltimoPeriodo;
     const currentPeriod = periodoActualNum;
@@ -2213,6 +2217,7 @@ export default function ModalAsignaturas({
                             label="Nombre de la asignatura"
                             required
                             value={row.nombre_asignatura || ""}
+                            disabled={readOnly}
                             onChange={(e) =>
                               updateRow(
                                 row.localId,
@@ -2226,6 +2231,7 @@ export default function ModalAsignaturas({
                             size="small"
                             type="number"
                             value={row.numero_semanas ?? ""}
+                            disabled={readOnly}
                             onChange={(e) => {
                               const value = e.target.value;
                               updateRow(
@@ -2240,6 +2246,7 @@ export default function ModalAsignaturas({
                           <IconButton
                             color="error"
                             onClick={() => removeRow(row.localId)}
+                            disabled={readOnly}
                           >
                             <DeleteIcon />
                           </IconButton>
@@ -2428,6 +2435,7 @@ export default function ModalAsignaturas({
                                           label="Nombre de la práctica formativa o rotación"
                                           required
                                           value={practice.nombrePractica || ""}
+                                          disabled={readOnly}
                                           onChange={(event) =>
                                             updatePractice(
                                               row.localId,
@@ -2460,6 +2468,7 @@ export default function ModalAsignaturas({
                                               practice.localId,
                                             )
                                           }
+                                          disabled={readOnly}
                                         >
                                           <DeleteIcon />
                                         </IconButton>
@@ -2509,6 +2518,7 @@ export default function ModalAsignaturas({
                                                         scenario.localId,
                                                       )
                                                     }
+                                                    disabled={readOnly}
                                                   >
                                                     <DeleteIcon fontSize="small" />
                                                   </IconButton>
@@ -2530,6 +2540,7 @@ export default function ModalAsignaturas({
                                                       scenario.id_escenario ||
                                                       ""
                                                     }
+                                                    disabled={readOnly}
                                                     onChange={(event) => {
                                                       const selectedId =
                                                         event.target.value;
@@ -2605,6 +2616,7 @@ export default function ModalAsignaturas({
                                                             size="small"
                                                             label={`Servicio DHS ${serviceIndex + 1}`}
                                                             value={service || ""}
+                                                            disabled={readOnly}
                                                             onChange={(event) => {
                                                               const next = [...servicios];
                                                               next[serviceIndex] = event.target.value;
@@ -2621,6 +2633,7 @@ export default function ModalAsignaturas({
                                                               "serviciosClinicos",
                                                               servicios.filter((_, index) => index !== serviceIndex),
                                                             )}
+                                                            disabled={readOnly}
                                                           >
                                                             <DeleteIcon />
                                                           </IconButton>
@@ -2636,6 +2649,7 @@ export default function ModalAsignaturas({
                                                           "serviciosClinicos",
                                                           [...servicios, ""],
                                                         )}
+                                                        disabled={readOnly}
                                                       >
                                                         Agregar servicio habilitado
                                                       </Button>
@@ -2680,6 +2694,7 @@ export default function ModalAsignaturas({
                                                             group.semana_inicio ||
                                                             ""
                                                           }
+                                                          disabled={readOnly}
                                                           onChange={(event) =>
                                                             updateGroup(
                                                               row.localId,
@@ -2703,6 +2718,7 @@ export default function ModalAsignaturas({
                                                             group.semana_fin ||
                                                             ""
                                                           }
+                                                          disabled={readOnly}
                                                           onChange={(event) =>
                                                             updateGroup(
                                                               row.localId,
@@ -2726,6 +2742,7 @@ export default function ModalAsignaturas({
                                                             group.numero_estudiantes ||
                                                             ""
                                                           }
+                                                          disabled={readOnly}
                                                           onChange={(event) =>
                                                             updateGroup(
                                                               row.localId,
@@ -2751,6 +2768,7 @@ export default function ModalAsignaturas({
                                                               group.relacion ||
                                                               ""
                                                             }
+                                                            disabled={readOnly}
                                                             onChange={(event) =>
                                                               updateGroup(
                                                                 row.localId,
@@ -2805,6 +2823,7 @@ export default function ModalAsignaturas({
                                                               group.localId,
                                                             )
                                                           }
+                                                          disabled={readOnly}
                                                         >
                                                           <DeleteIcon fontSize="small" />
                                                         </IconButton>
@@ -2827,6 +2846,7 @@ export default function ModalAsignaturas({
                                                           scenario.localId,
                                                         )
                                                       }
+                                                      disabled={readOnly}
                                                     >
                                                       Añadir grupo
                                                     </Button>
@@ -2839,6 +2859,7 @@ export default function ModalAsignaturas({
                                                           practice,
                                                         )
                                                       }
+                                                      disabled={readOnly}
                                                     >
                                                       Añadir escenario
                                                     </Button>
@@ -2890,6 +2911,7 @@ export default function ModalAsignaturas({
                                                   practice,
                                                 )
                                               }
+                                              disabled={readOnly}
                                             >
                                               Añadir escenario
                                             </Button>
@@ -2902,6 +2924,7 @@ export default function ModalAsignaturas({
                                                   practice,
                                                 )
                                               }
+                                              disabled={readOnly}
                                             >
                                               Añadir grupo
                                             </Button>
@@ -2933,6 +2956,7 @@ export default function ModalAsignaturas({
                                               value={
                                                 practice.id_escenario || ""
                                               }
+                                              disabled={readOnly}
                                               onChange={(event) => {
                                                 const selectedId =
                                                   event.target.value;
@@ -2989,6 +3013,7 @@ export default function ModalAsignaturas({
                                             value={
                                               practice.numero_semanas || ""
                                             }
+                                            disabled={readOnly}
                                             onChange={(event) =>
                                               updatePractice(
                                                 row.localId,
@@ -3009,6 +3034,7 @@ export default function ModalAsignaturas({
                                             required
                                             placeholder="Ej: 1"
                                             value={practice.grupo || ""}
+                                            disabled={readOnly}
                                             onChange={(event) =>
                                               updatePractice(
                                                 row.localId,
@@ -3030,6 +3056,7 @@ export default function ModalAsignaturas({
                                             value={
                                               practice.numero_estudiantes || ""
                                             }
+                                            disabled={readOnly}
                                             onChange={(event) =>
                                               updatePractice(
                                                 row.localId,
@@ -3057,6 +3084,7 @@ export default function ModalAsignaturas({
                                               labelId={`relacion-label-${practice.localId}`}
                                               label="Relación"
                                               value={practice.relacion || ""}
+                                              disabled={readOnly}
                                               onChange={(event) =>
                                                 updatePractice(
                                                   row.localId,
@@ -3098,6 +3126,7 @@ export default function ModalAsignaturas({
                                               practice.estudiantes_beneficiados ||
                                               ""
                                             }
+                                            disabled={readOnly}
                                             onChange={(event) =>
                                               updatePractice(
                                                 row.localId,
@@ -3121,6 +3150,7 @@ export default function ModalAsignaturas({
                                         label="Competencias"
                                         required
                                         value={practice.competencias || ""}
+                                        disabled={readOnly}
                                         onChange={(event) =>
                                           updatePractice(
                                             row.localId,
@@ -3153,6 +3183,7 @@ export default function ModalAsignaturas({
                                             label={`RA ${resultIndex + 1}`}
                                             required
                                             value={result}
+                                            disabled={readOnly}
                                             onChange={(event) =>
                                               updatePracticeResult(
                                                 row.localId,
@@ -3178,6 +3209,7 @@ export default function ModalAsignaturas({
                                                 ),
                                               )
                                             }
+                                            disabled={readOnly}
                                           >
                                             <DeleteIcon />
                                           </IconButton>
@@ -3198,6 +3230,7 @@ export default function ModalAsignaturas({
                                             ],
                                           )
                                         }
+                                        disabled={readOnly}
                                       >
                                         Agregar RA
                                       </Button>
@@ -3210,6 +3243,7 @@ export default function ModalAsignaturas({
                                         label="Evaluación"
                                         required
                                         value={practice.evaluacion || ""}
+                                        disabled={readOnly}
                                         onChange={(event) =>
                                           updatePractice(
                                             row.localId,
@@ -3230,6 +3264,7 @@ export default function ModalAsignaturas({
                               variant="outlined"
                               startIcon={<AddIcon />}
                               onClick={() => addPractice(row)}
+                              disabled={readOnly}
                               sx={{ mt: 0.5 }}
                             >
                               Agregar práctica formativa
@@ -3243,6 +3278,7 @@ export default function ModalAsignaturas({
                       variant="outlined"
                       size="small"
                       onClick={() => addRow(period)}
+                      disabled={readOnly}
                       sx={{ mt: 1 }}
                     >
                       Agregar asignatura al {labelPrefix} {labelActual}
@@ -3259,12 +3295,12 @@ export default function ModalAsignaturas({
           Atrás
         </Button>
         <Box sx={{ flexGrow: 1 }} />
-        <Button onClick={onClose}>Cancelar</Button>
+        {!readOnly && <Button onClick={onClose}>Cancelar</Button>}
         <Button
           variant="contained"
           startIcon={<SaveIcon />}
           onClick={handleSave}
-          disabled={saving || loading}
+          disabled={readOnly || saving || loading}
           sx={{ textTransform: "none" }}
         >
           {saving
