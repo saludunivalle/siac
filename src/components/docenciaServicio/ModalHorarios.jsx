@@ -2391,11 +2391,11 @@ export default function ModalHorarios({
           Atrás
         </Button>
         <Box sx={{ flexGrow: 1 }} />
-        <Button onClick={onClose}>Cancelar</Button>
+        {!readOnly && <Button onClick={onClose}>Cancelar</Button>}
         <Button
           variant="contained"
           onClick={save}
-          disabled={saving || loading}
+          disabled={readOnly || saving || loading}
           sx={{ textTransform: "none" }}
         >
           {saving
