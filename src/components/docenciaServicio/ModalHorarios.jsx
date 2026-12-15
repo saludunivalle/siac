@@ -220,9 +220,7 @@ export default function ModalHorarios({
       ? periodosSeleccionados
       : (asignaturasData || []).map((asignatura) => asignatura.numero_periodo);
   const periodosConPracticas = Array.from(
-    new Set(
-      periodosParaMostrar.map(periodNumber).filter(Boolean),
-    ),
+    new Set(periodosParaMostrar.map(periodNumber).filter(Boolean)),
   ).sort((a, b) => a - b);
   const [blocks, setBlocks] = useState([]);
   const [assignments, setAssignments] = useState([]);
@@ -231,6 +229,8 @@ export default function ModalHorarios({
   const [tab, setTab] = useState(0);
   const [selected, setSelected] = useState({});
   const [selectedAssignmentId, setSelectedAssignmentId] = useState("");
+  const [filterCardsByAssignment, setFilterCardsByAssignment] =
+    useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -268,9 +268,7 @@ export default function ModalHorarios({
         const cards = [...cardsByAssignment.get(assignmentId)].sort();
         cards.forEach((cardKey, index) => {
           const lightness =
-            cards.length > 1
-              ? 42 + (index / (cards.length - 1)) * 40
-              : 62;
+            cards.length > 1 ? 42 + (index / (cards.length - 1)) * 40 : 62;
           result[cardKey] = {
             background: `hsl(${hue} 68% ${lightness}%)`,
             foreground: lightness < 59 ? "#fff" : "#1f2937",
@@ -704,6 +702,7 @@ export default function ModalHorarios({
           [key]: subjectKey(firstSubject),
         }));
         setSelectedAssignmentId(String(firstSubject.id_asignatura || ""));
+        setFilterCardsByAssignment(true);
       }
       setExpandedSchedule(key);
       return false;
@@ -716,6 +715,7 @@ export default function ModalHorarios({
     }
     if (!esUltimoPeriodo) {
       setSelectedAssignmentId("");
+      setFilterCardsByAssignment(false);
       setExpandedSchedule(CLOSED_CYCLE);
       setTab((current) => current + 1);
       return false;
@@ -754,9 +754,7 @@ export default function ModalHorarios({
           id_practica: subject.id_practica || block.id_practica || "",
           id_escenario: subject.id_escenario || block.id_escenario || "",
           id_practica_escenario:
-            subject.id_practica_escenario ||
-            block.id_practica_escenario ||
-            "",
+            subject.id_practica_escenario || block.id_practica_escenario || "",
           id_practica_escenario_grupo:
             subject.id_practica_escenario_grupo ||
             block.id_practica_escenario_grupo ||
@@ -787,11 +785,11 @@ export default function ModalHorarios({
       // El conflicto solo existe cuando escenario y práctica son los mismos.
       return Boolean(
         scenarioA &&
-          scenarioB &&
-          scenarioA === scenarioB &&
-          practiceA &&
-          practiceB &&
-          practiceA === practiceB,
+        scenarioB &&
+        scenarioA === scenarioB &&
+        practiceA &&
+        practiceB &&
+        practiceA === practiceB,
       );
     }
 
@@ -819,7 +817,10 @@ export default function ModalHorarios({
   const scheduleFor = (block, subject) => {
     const direct = schedules[keyFor(block, subject)];
     if (direct) return direct;
-    const normalized = (value) => String(value ?? "").trim().toLowerCase();
+    const normalized = (value) =>
+      String(value ?? "")
+        .trim()
+        .toLowerCase();
     const groupForMatch = (item) =>
       groupFromRelationId(groupFromSubject(item) || item?.grupo) ||
       groupFromSubject(item) ||
@@ -829,38 +830,32 @@ export default function ModalHorarios({
     const subjectPractice = normalized(subject.id_practica);
     const subjectScenario = normalized(subject.id_escenario);
     const subjectGroup = normalized(groupForMatch(subject));
-    return Object.values(schedules).find(
-      (item) => {
-        const itemRelation = normalized(item.id_practica_escenario);
-        const itemPractice = normalized(item.id_practica);
-        const itemScenario = normalized(item.id_escenario);
-        const itemGroup = normalized(groupForMatch(item));
-        const sameSchema =
-          normalized(item.id_esquema) === normalized(subject.id);
-        const sameAssignment =
-          normalized(item.id_asignatura) === normalized(subject.id_asignatura);
-        const samePractice =
-          !subjectPractice || itemPractice === subjectPractice;
-        const sameScenario =
-          !subjectScenario || itemScenario === subjectScenario;
-        const sameGroup = !subjectGroup || itemGroup === subjectGroup;
-        const sameRelation =
-          !subjectRelation || itemRelation === subjectRelation;
+    return Object.values(schedules).find((item) => {
+      const itemRelation = normalized(item.id_practica_escenario);
+      const itemPractice = normalized(item.id_practica);
+      const itemScenario = normalized(item.id_escenario);
+      const itemGroup = normalized(groupForMatch(item));
+      const sameSchema = normalized(item.id_esquema) === normalized(subject.id);
+      const sameAssignment =
+        normalized(item.id_asignatura) === normalized(subject.id_asignatura);
+      const samePractice = !subjectPractice || itemPractice === subjectPractice;
+      const sameScenario = !subjectScenario || itemScenario === subjectScenario;
+      const sameGroup = !subjectGroup || itemGroup === subjectGroup;
+      const sameRelation = !subjectRelation || itemRelation === subjectRelation;
 
-        return (
-          sameSchema &&
-          sameAssignment &&
-          samePractice &&
-          sameScenario &&
-          sameGroup &&
-          sameRelation &&
+      return (
+        sameSchema &&
+        sameAssignment &&
+        samePractice &&
+        sameScenario &&
+        sameGroup &&
+        sameRelation &&
         periodNumber(item.numero_periodo) ===
           periodNumber(block.numero_periodo) &&
         Number(item.semana_inicio) <= Number(block.semana_inicio) &&
         Number(item.semana_fin) >= Number(block.semana_fin)
-        );
-      },
-    );
+      );
+    });
   };
   const ratioForSubject = (subject) => {
     const assignment = assignments.find(
@@ -978,8 +973,7 @@ export default function ModalHorarios({
   // Cada ficha debe identificarse por todos sus datos de contexto. Usar solo
   // asignatura/práctica hacía que dos grupos o escenarios pudieran colisionar
   // y, además, impedía recuperar la ficha seleccionada para editar su horario.
-  const subjectKey = (subject) =>
-    scheduleCardKey(subject);
+  const subjectKey = (subject) => scheduleCardKey(subject);
 
   const subjectLabel = (subject, compact = false) => {
     const practice = String(subject?.nombre_practica || "").trim();
@@ -1100,8 +1094,7 @@ export default function ModalHorarios({
         })
         .map(([scheduleKey, x]) => {
           const persistedId = x.persisted ? String(x.id || "").trim() : "";
-          const generatedId =
-            `HOR-${idPrograma}-${x.id_esquema || x.id_asignatura}-${x.numero_periodo}-${x.semana_inicio}-${x.semana_fin}`;
+          const generatedId = `HOR-${idPrograma}-${x.id_esquema || x.id_asignatura}-${x.numero_periodo}-${x.semana_inicio}-${x.semana_fin}`;
           return {
             scheduleKey,
             ...x,
@@ -1135,12 +1128,8 @@ export default function ModalHorarios({
             ],
           };
         });
-      const existingScheduleRows = scheduleRows.filter((x) =>
-        x.persistedId,
-      );
-      const newScheduleRows = scheduleRows.filter(
-        (x) => !x.persistedId,
-      );
+      const existingScheduleRows = scheduleRows.filter((x) => x.persistedId);
+      const newScheduleRows = scheduleRows.filter((x) => !x.persistedId);
       const updateResults = await Promise.all(
         existingScheduleRows.map((item) =>
           fetchPostGeneral({
@@ -1325,28 +1314,29 @@ export default function ModalHorarios({
       }
     : { open, onClose, fullWidth: true, maxWidth: "lg" };
   const clearFichaSelection = () => {
-      setSelected({});
-      setSelectedAssignmentId("");
+    setSelected({});
+    setSelectedAssignmentId("");
+    setFilterCardsByAssignment(false);
   };
   const handleDialogContentClick = (event) => {
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest(
-          "[data-ficha-selector], [data-assignment-selector], [data-schedule-grid]",
-        )
-      ) {
-        return;
-      }
-      clearFichaSelection();
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest(
+        "[data-ficha-selector], [data-assignment-selector], [data-schedule-grid]",
+      )
+    ) {
+      return;
+    }
+    clearFichaSelection();
   };
 
   return (
     <Wrapper {...wrapperProps}>
-        <DialogTitle onClick={clearFichaSelection}>
-          Horarios de prácticas
-        </DialogTitle>
-        <DialogContent dividers onClick={handleDialogContentClick}>
+      <DialogTitle onClick={clearFichaSelection}>
+        Horarios de prácticas
+      </DialogTitle>
+      <DialogContent dividers onClick={handleDialogContentClick}>
         <Stack
           direction="row"
           spacing={3}
@@ -1384,6 +1374,7 @@ export default function ModalHorarios({
               onChange={(_, value) => {
                 setTab(value);
                 setSelectedAssignmentId("");
+                setFilterCardsByAssignment(false);
                 setExpandedSchedule(CLOSED_CYCLE);
               }}
               variant="scrollable"
@@ -1431,13 +1422,14 @@ export default function ModalHorarios({
                 }
                 return block.subjects.find(
                   (s) =>
-                  String(s.id_asignatura || "").trim() ===
-                  selectedAssignmentId,
+                    String(s.id_asignatura || "").trim() ===
+                    selectedAssignmentId,
                 );
               };
               const selectSummaryAssignment = (item) => {
                 const assignmentId = String(item.id_asignatura || "").trim();
                 setSelectedAssignmentId(assignmentId);
+                setFilterCardsByAssignment(true);
                 const matchingBlock = periodBlocks.find((block) =>
                   block.subjects.some(
                     (s) =>
@@ -1449,8 +1441,7 @@ export default function ModalHorarios({
                   return;
                 }
                 const matchingSubject = matchingBlock.subjects.find(
-                  (s) =>
-                    String(s.id_asignatura || "").trim() === assignmentId,
+                  (s) => String(s.id_asignatura || "").trim() === assignmentId,
                 );
                 const key = getSelectorKey(matchingBlock);
                 if (matchingSubject) {
@@ -1482,7 +1473,7 @@ export default function ModalHorarios({
                   )
                 : [];
               const cardsToShow =
-                selectedAssignmentId && subjectCards.length > 0
+                filterCardsByAssignment
                   ? subjectCards
                   : activeBlock?.subjects || [];
 
@@ -1516,8 +1507,7 @@ export default function ModalHorarios({
                           Number(block.semana_inicio) +
                           1,
                       );
-                      const isExpanded =
-                        expandedSchedule === blockKey;
+                      const isExpanded = expandedSchedule === blockKey;
                       const blockSubject = getSelectedSubjectForBlock(block);
                       const cycleTotalHours = blockSubject
                         ? statsFor(block, blockSubject).totalHorasHorario
@@ -1804,9 +1794,7 @@ export default function ModalHorarios({
                                   variant={isSelected ? "contained" : "text"}
                                   aria-pressed={isSelected}
                                   data-assignment-selector="true"
-                                  onClick={() =>
-                                    selectSummaryAssignment(item)
-                                  }
+                                  onClick={() => selectSummaryAssignment(item)}
                                   sx={{
                                     flex: 1,
                                     minWidth: 220,
@@ -1946,11 +1934,18 @@ export default function ModalHorarios({
                                   setSelectedAssignmentId(
                                     String(s.id_asignatura || ""),
                                   );
+                                  setFilterCardsByAssignment(false);
                                   setSelected((old) => ({
                                     ...old,
                                     [selectorKey]: sKey,
                                   }));
                                 }}
+                                disabled={
+                                  !filterCardsByAssignment &&
+                                  Boolean(selectedAssignmentId) &&
+                                  String(s.id_asignatura || "").trim() !==
+                                    selectedAssignmentId
+                                }
                                 sx={{
                                   color: colorDetailsFor(s).foreground,
                                   opacity: subject && !isSelected ? 0.28 : 1,
@@ -2198,10 +2193,7 @@ export default function ModalHorarios({
                           );
                         })()
                       )}
-                      <Box
-                        sx={{ overflowX: "auto" }}
-                        data-schedule-grid="true"
-                      >
+                      <Box sx={{ overflowX: "auto" }} data-schedule-grid="true">
                         <Box
                           sx={{
                             minWidth: 700,
@@ -2237,25 +2229,30 @@ export default function ModalHorarios({
                               </Typography>
                               {DAYS.map((day) => {
                                 const cellOccupants =
-                                  activeBlock.subjects.filter(
-                                    (s) =>
-                                      (
-                                        scheduleFor(activeBlock, s)?.horario?.[
-                                          day
-                                        ] || []
-                                      ).includes(hour),
+                                  activeBlock.subjects.filter((s) =>
+                                    (
+                                      scheduleFor(activeBlock, s)?.horario?.[
+                                        day
+                                      ] || []
+                                    ).includes(hour),
                                   );
                                 const selectedSchedule = subject
-                                  ? scheduleFor(activeBlock, subject)?.horario?.[day] || []
+                                  ? scheduleFor(activeBlock, subject)
+                                      ?.horario?.[day] || []
                                   : [];
                                 const visibleOccupants = subject
-                                  ? (selectedSchedule.includes(hour) ? [subject] : [])
+                                  ? selectedSchedule.includes(hour)
+                                    ? [subject]
+                                    : []
                                   : cellOccupants;
                                 const occupiedBy = visibleOccupants[0];
                                 const conflictingOccupant = subject
                                   ? cellOccupants.find(
                                       (occupant) =>
-                                        !isSameSubjectOrPractice(occupant, subject) &&
+                                        !isSameSubjectOrPractice(
+                                          occupant,
+                                          subject,
+                                        ) &&
                                         sameResourceScope(occupant, subject),
                                     )
                                   : null;
@@ -2288,9 +2285,8 @@ export default function ModalHorarios({
                                 const stripeBackground = stripeStops
                                   ? `repeating-linear-gradient(135deg, ${stripeStops})`
                                   : undefined;
-                                const occupiedByOther = Boolean(
-                                  conflictingOccupant,
-                                );
+                                const occupiedByOther =
+                                  Boolean(conflictingOccupant);
                                 const checked = Boolean(
                                   subject
                                     ? (
@@ -2406,7 +2402,7 @@ export default function ModalHorarios({
               : hasNextCycle
                 ? "Continuar (siguiente ciclo)"
                 : esUltimoPeriodo
-                  ? "Continuar a Revisión"
+                  ? "Continuar a Responsables"
                   : "Continuar (siguiente periodo)"}
         </Button>
       </DialogActions>
