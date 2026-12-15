@@ -3316,14 +3316,20 @@ const DocenciaServicio = ({
     }
     return (
       <Box sx={{ mt: 2 }}>
+        <Typography
+          variant="subtitle1"
+          sx={{ fontWeight: 700, color: "#1565c0", mb: 1.5 }}
+        >
+          III. Resp. Coordinación Práctica
+        </Typography>
         {escenariosProgramaData.map((scenario) => {
           const id = getScenarioId(scenario);
           const data = responsablesEscenario[id] || {};
           const scenarioName = data.nombre_escenario || "Escenario";
           return (
             <Box key={id} sx={{ mb: 2, p: 2, border: "1px solid #90caf9", borderRadius: 2 }}>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#1565c0", mb: 1.5 }}>
-                III. Resp. Coordinación Práctica — {scenarioName}
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#1565c0", mb: 1.5 }}>
+                {scenarioName}
               </Typography>
               <Grid container spacing={2}>
                 <Grid item xs={12} sm={6}>

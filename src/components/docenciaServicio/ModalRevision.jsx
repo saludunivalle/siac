@@ -11,11 +11,9 @@ import {
   Dialog,
   DialogContentText,
   DialogTitle,
-  FormControl,
-  InputLabel,
+  Menu,
   MenuItem,
   Paper,
-  Select,
   Table,
   TableBody,
   TableCell,
@@ -157,7 +155,7 @@ export default function ModalRevision({
   const [responsablesData, setResponsablesData] = useState({});
   const [notasData, setNotasData] = useState({});
   const [serviciosData, setServiciosData] = useState({});
-  const [reportScenarioKey, setReportScenarioKey] = useState("all");
+  const [reportMenuAnchorEl, setReportMenuAnchorEl] = useState(null);
 
   const idPrograma = String(
     programa?.id_programa || programa?.idPrograma || programa?.id || "",
@@ -659,33 +657,9 @@ export default function ModalRevision({
         ),
       },
     },
-    {
-      title:
-        "Responsable de la coordinación de las prácticas formativas en el escenario (No aplica para escenarios no institucionales)",
-      data: {
-        Nombre: formValue(
-          anexoFormData,
-          "coordinacion_nombre",
-          "nombre_coordinacion",
-        ),
-        Cargo: formValue(
-          anexoFormData,
-          "coordinacion_cargo",
-          "cargo_coordinacion",
-        ),
-        "Teléfono móvil para contacto": formValue(
-          anexoFormData,
-          "coordinacion_telefono",
-          "telefono_coordinacion",
-        ),
-        "Dirección electrónica": formValue(
-          anexoFormData,
-          "coordinacion_correo",
-          "correo_coordinacion",
-        ),
-      },
-    },
   ];
+  const scenarioCoordinatorSignatureTitle =
+    "Responsable de la coordinación de las prácticas formativas en el escenario (No aplica para escenarios no institucionales)";
 
   const scenarioName = (row) => {
     const direct = firstValue(
@@ -1122,27 +1096,24 @@ export default function ModalRevision({
     return Array.from(grouped.values());
   }, [rows]);
 
-  const reportRows = useMemo(
-    () =>
-      reportScenarioKey === "all"
-        ? rows
-        : rows.filter((row) => row.scenarioKey === reportScenarioKey),
-    [rows, reportScenarioKey],
-  );
+  const reportRowsForScenario = (scenarioKey) =>
+    scenarioKey === "all"
+      ? rows
+      : rows.filter((row) => row.scenarioKey === scenarioKey);
 
-  const reportCompetencyRows = useMemo(() => {
+  const reportCompetencyRowsFor = (sourceRows) => {
     const seen = new Set();
-    return reportRows.filter((row) => {
+    return sourceRows.filter((row) => {
       const key = `${row.period}|${row.practice}`.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-  }, [reportRows]);
+  };
 
-  const reportClinicalRows = useMemo(() => {
+  const reportClinicalRowsFor = (sourceRows) => {
     const grouped = new Map();
-    reportRows.forEach((row) => {
+    sourceRows.forEach((row) => {
       const info = row.scenarioInfo;
       if (!/cl[ií]nic/.test(String(info.type || "").toLowerCase())) return;
       const key = [info.id || info.name, info.sedeName, info.sedeNumber]
@@ -1166,15 +1137,7 @@ export default function ModalRevision({
       grouped.set(key, current);
     });
     return Array.from(grouped.values());
-  }, [reportRows]);
-
-  const reportScenarioSections = useMemo(
-    () =>
-      reportScenarioKey === "all"
-        ? scenarioSections
-        : scenarioSections.filter(({ key }) => key === reportScenarioKey),
-    [scenarioSections, reportScenarioKey],
-  );
+  };
 
   const responsibleForScenario = (scenarioId) => {
     const normalizedId = String(scenarioId || "").trim().toLowerCase();
@@ -1194,7 +1157,7 @@ export default function ModalRevision({
     ...sections.map(({ key, info }) => {
       const responsible = responsibleForScenario(info.id || key);
       return {
-        title: `${signatureSections[2].title} — ${info.name || "Escenario de práctica"}`,
+        title: `${scenarioCoordinatorSignatureTitle} — ${info.name || "Escenario de práctica"}`,
         data: {
           Nombre: firstValue(responsible, "coordinacion_nombre", "nombre coordinacion"),
           Cargo: firstValue(responsible, "coordinacion_cargo", "cargo coordinacion"),
@@ -1285,7 +1248,14 @@ export default function ModalRevision({
     return true;
   };
 
-  const generateReport = async () => {
+  const generateReport = async (scenarioKey) => {
+    const reportRows = reportRowsForScenario(scenarioKey);
+    const reportCompetencyRows = reportCompetencyRowsFor(reportRows);
+    const reportClinicalRows = reportClinicalRowsFor(reportRows);
+    const reportScenarioSections =
+      scenarioKey === "all"
+        ? scenarioSections
+        : scenarioSections.filter(({ key }) => key === scenarioKey);
     setGeneratingPdf(true);
     try {
       const doc = new jsPDF({
@@ -2220,28 +2190,38 @@ export default function ModalRevision({
         <Button
           variant="outlined"
           startIcon={<DownloadIcon />}
-          onClick={generateReport}
+          onClick={(event) => setReportMenuAnchorEl(event.currentTarget)}
           disabled={generatingPdf || loading}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(reportMenuAnchorEl)}
         >
           {generatingPdf ? "Generando informe..." : "Generar informe"}
         </Button>
-        <FormControl size="small" sx={{ minWidth: 280 }}>
-          <InputLabel id="report-scenario-label">Escenario del informe</InputLabel>
-          <Select
-            labelId="report-scenario-label"
-            value={reportScenarioKey}
-            label="Escenario del informe"
-            onChange={(event) => setReportScenarioKey(event.target.value)}
-            disabled={generatingPdf || loading}
+        <Menu
+          anchorEl={reportMenuAnchorEl}
+          open={Boolean(reportMenuAnchorEl)}
+          onClose={() => setReportMenuAnchorEl(null)}
+        >
+          <MenuItem
+            onClick={() => {
+              setReportMenuAnchorEl(null);
+              generateReport("all");
+            }}
           >
-            <MenuItem value="all">Todos los escenarios</MenuItem>
-            {scenarioSections.map(({ key, info }) => (
-              <MenuItem key={key} value={key}>
+            Todos los escenarios
+          </MenuItem>
+          {scenarioSections.map(({ key, info }) => (
+            <MenuItem
+              key={key}
+              onClick={() => {
+                setReportMenuAnchorEl(null);
+                generateReport(key);
+              }}
+            >
                 {info.name || "Escenario sin nombre"}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+            </MenuItem>
+          ))}
+        </Menu>
         {!readOnly && (
           <Button variant="contained" onClick={() => setApprovalOpen(true)}>
             Documento aprobado
