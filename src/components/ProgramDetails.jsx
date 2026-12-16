@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import "/src/styles/programDetails.css";
 import Header from "./Header";
@@ -45,6 +45,7 @@ const normalizeValue = (value) => {
 
 const ProgramDetails = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const rowData = location.state;
   console.log("Datos recibidos en ProgramDetails:", rowData);
   const { globalVariable, userEmail } = location.state || {};
@@ -1554,9 +1555,33 @@ const ProgramDetails = () => {
                     )}
                   </Box>
                 ) : (
-                  <Typography sx={{ textAlign: "center", mt: 4 }}>
-                    Aún no hay un anexo técnico para este programa.
-                  </Typography>
+                  <Box sx={{ mt: 4, textAlign: "center" }}>
+                    <Typography>
+                      Aún no hay un anexo técnico para este programa.
+                    </Typography>
+                    {(puedeVerDocenciaYSeguimiento ||
+                      esConvenioDocenciaServicio) && (
+                      <Button
+                        variant="contained"
+                        sx={{ mt: 2 }}
+                        onClick={() =>
+                          navigate("/docencia-servicio/formulario-anexo", {
+                            state: {
+                              programaParaNuevoAnexo: {
+                                ...rowData,
+                                id_programa:
+                                  rowData.id_programa ||
+                                  rowData.id ||
+                                  rowData.ID,
+                              },
+                            },
+                          })
+                        }
+                      >
+                        Agregar anexo
+                      </Button>
+                    )}
+                  </Box>
                 )
               ) : (
                 isUserLoggedIn && (

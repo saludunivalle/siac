@@ -1780,6 +1780,29 @@ const DocenciaServicio = ({
     navigate("/docencia-servicio/formulario-anexo");
   };
 
+  useEffect(() => {
+    const programaSolicitado = location.state?.programaParaNuevoAnexo;
+    if (!isVistaAnexo || !programaSolicitado || !programasData.length) return;
+
+    const idPrograma = String(
+      programaSolicitado.id_programa ||
+        programaSolicitado.id ||
+        programaSolicitado.ID ||
+        "",
+    ).trim();
+    const programa = programasData.find(
+      (item) =>
+        String(item.id_programa || item.id || item.ID || "").trim() ===
+        idPrograma,
+    );
+    if (!programa) return;
+
+    iniciarNuevoAnexo();
+    handleProgramaChange(null, programa);
+    // Reinitialization is driven by the route payload and loaded program catalog.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVistaAnexo, location.state, programasData]);
+
   const anexoEstaAprobado = (anexo) =>
     /^(aprobado|aprobada|si|sí|true)$/i.test(
       String(anexo?.estado_aprobacion || anexo?.aprobado || "").trim(),
