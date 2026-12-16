@@ -266,6 +266,10 @@ export default function ModalRevision({
   const [delegationDurationFeedback, setDelegationDurationFeedback] = useState(
     {},
   );
+  const [activityDrafts, setActivityDrafts] = useState({});
+  const [savedActivities, setSavedActivities] = useState({});
+  const [activityFeedback, setActivityFeedback] = useState({});
+  const [savingActivities, setSavingActivities] = useState(() => new Set());
   const [savingDelegationDurations, setSavingDelegationDurations] = useState(
     () => new Set(),
   );
@@ -1047,6 +1051,7 @@ export default function ModalRevision({
             "competencias",
             "competencias a desarrollar",
           ),
+          activitiesOverride: firstValue(row, "actividades_editadas"),
           learningResults: firstValue(
             row,
             "resultados_aprendizaje",
@@ -1563,6 +1568,179 @@ export default function ModalRevision({
     )
       .trim()
       .toLowerCase();
+
+  const activityValuesFromOverride = (value) => {
+    const raw = String(value ?? "").trim();
+    if (!raw) return null;
+    if (raw === "[]") return [];
+    return splitCompetencies(raw);
+  };
+
+  const normalizeActivityValue = (value) =>
+    String(value ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const activityMatchesSource = (row, index, value) =>
+    normalizeActivityValue(value) ===
+    normalizeActivityValue(splitCompetencies(row.competencies)[index] || "");
+
+  const activityValuesForRow = (row, includeDraft = true) => {
+    const relationId = relationIdForRow(row);
+    if (includeDraft && activityDrafts[relationId] !== undefined) {
+      return activityDrafts[relationId];
+    }
+    if (savedActivities[relationId] !== undefined) {
+      return savedActivities[relationId];
+    }
+    return (
+      activityValuesFromOverride(row.activitiesOverride) ??
+      splitCompetencies(row.competencies)
+    );
+  };
+
+  const updateActivityDraft = (row, index, value) => {
+    const relationId = relationIdForRow(row);
+    if (!relationId) return;
+    setActivityDrafts((previous) => {
+      const current =
+        previous[relationId] ??
+        savedActivities[relationId] ??
+        activityValuesFromOverride(row.activitiesOverride) ??
+        splitCompetencies(row.competencies);
+      const next = [...current];
+      next[index] = value;
+      return { ...previous, [relationId]: next };
+    });
+    setActivityFeedback((previous) => ({
+      ...previous,
+      [relationId]: null,
+    }));
+  };
+
+  const persistActivities = async (row, index, value) => {
+    const relationId = relationIdForRow(row);
+    if (!relationId || readOnly || savingActivities.has(relationId)) return;
+    if (activityMatchesSource(row, index, value)) return;
+
+    const current =
+      activityDrafts[relationId] ??
+      savedActivities[relationId] ??
+      activityValuesFromOverride(row.activitiesOverride) ??
+      splitCompetencies(row.competencies);
+    const draft = [...current];
+    draft[index] = value;
+    const normalizedActivities = draft
+      .map((activity) =>
+        String(activity || "")
+          .replace(/\s+/g, " ")
+          .trim(),
+      )
+      .filter(Boolean);
+    const persistedActivities =
+      savedActivities[relationId] ??
+      activityValuesFromOverride(row.activitiesOverride) ??
+      splitCompetencies(row.competencies);
+    if (
+      normalizedActivities.length === persistedActivities.length &&
+      normalizedActivities.every(
+        (activity, activityIndex) =>
+          activity === persistedActivities[activityIndex],
+      )
+    ) {
+      return;
+    }
+
+    const valueToSave = normalizedActivities.length
+      ? normalizedActivities.join("\n")
+      : "[]";
+    setSavingActivities((previous) => new Set(previous).add(relationId));
+    setActivityFeedback((previous) => ({
+      ...previous,
+      [relationId]: null,
+    }));
+
+    try {
+      const response = await fetchPostGeneral({
+        dataSend: {
+          id: relationId,
+          fields: { actividades_editadas: valueToSave },
+        },
+        sheetName: "PRACTICA_ESCENARIO",
+        urlEndPoint: `${URL}/updatePracticeFields`,
+      });
+      if (!response?.status) {
+        throw new Error(response?.error || "No se pudieron guardar las actividades.");
+      }
+
+      clearCache("/docServ");
+      setSavedActivities((previous) => ({
+        ...previous,
+        [relationId]: normalizedActivities,
+      }));
+      setActivityDrafts((previous) => ({
+        ...previous,
+        [relationId]: normalizedActivities,
+      }));
+      setActivityFeedback((previous) => ({
+        ...previous,
+        [relationId]: { type: "success", message: "Guardado" },
+      }));
+    } catch (saveError) {
+      setActivityFeedback((previous) => ({
+        ...previous,
+        [relationId]: {
+          type: "error",
+          message: saveError.message || "No se pudieron guardar las actividades.",
+        },
+      }));
+    } finally {
+      setSavingActivities((previous) => {
+        const next = new Set(previous);
+        next.delete(relationId);
+        return next;
+      });
+    }
+  };
+
+  const renderActivityInput = (row, index, value) => {
+    const relationId = relationIdForRow(row);
+    const feedback = activityFeedback[relationId];
+    const isSaving = savingActivities.has(relationId);
+    const matchesSource = activityMatchesSource(row, index, value);
+    return (
+      <TextField
+        fullWidth
+        size="small"
+        multiline
+        minRows={2}
+        value={value}
+        onChange={(event) =>
+          updateActivityDraft(row, index, event.target.value)
+        }
+        onBlur={(event) =>
+          persistActivities(row, index, event.target.value)
+        }
+        disabled={readOnly || !relationId || isSaving}
+        inputProps={{
+          "aria-label": `Actividad para promover el logro del aprendizaje ${index + 1}`,
+        }}
+        sx={{
+          "& .MuiInputBase-root": {
+            backgroundColor: matchesSource ? "#ffebee" : "#fff",
+          },
+        }}
+        error={feedback?.type === "error"}
+        helperText={
+          index === 0
+            ? isSaving
+              ? "Guardando..."
+              : feedback?.message || undefined
+            : undefined
+        }
+      />
+    );
+  };
 
   const scenarioIdForRow = (row) =>
     String(
@@ -2342,7 +2520,7 @@ export default function ModalRevision({
         );
         const scenarioId = scenarioIdForRow(scenarioRows[0] || {});
         const specificReportRows = scenarioRows.flatMap((row) => {
-          const competencies = splitCompetencies(row.competencies);
+          const competencies = activityValuesForRow(row);
           const competencyRows = competencies.length ? competencies : ["-"];
           return competencyRows.map((competency, competencyIndex) => [
             competencyIndex === 0
@@ -2846,12 +3024,10 @@ export default function ModalRevision({
                             </TableHead>
                             <TableBody>
                               {scenarioRowsForKey(key).flatMap((row) => {
-                                const competencies = splitCompetencies(
-                                  row.competencies,
-                                );
+                                const competencies = activityValuesForRow(row);
                                 const competencyRows = competencies.length
                                   ? competencies
-                                  : ["-"];
+                                  : [""];
                                 return competencyRows.map(
                                   (competency, competencyIndex) => (
                                     <TableRow
@@ -2887,11 +3063,14 @@ export default function ModalRevision({
                                       )}
                                       <TableCell
                                         sx={{
-                                          whiteSpace: "pre-line",
                                           minWidth: 260,
                                         }}
                                       >
-                                        {competency}
+                                        {renderActivityInput(
+                                          row,
+                                          competencyIndex,
+                                          competency,
+                                        )}
                                       </TableCell>
                                       {DELEGATION_DURATION_FIELDS.map(
                                         (field) => (
