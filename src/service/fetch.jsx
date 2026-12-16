@@ -102,7 +102,9 @@ const shouldUseCache = (urlEndPoint, type, requestBody) => {
     if (type === methodPost) {
         const hasWriteOperation = requestBody && (
             requestBody.insertData !== undefined || 
-            requestBody.updateData !== undefined
+            requestBody.updateData !== undefined ||
+            requestBody.fields !== undefined ||
+            requestBody.totals !== undefined
         );
         
         if (hasWriteOperation || NO_CACHE_ENDPOINTS.some(endpoint => urlEndPoint.includes(endpoint))) {

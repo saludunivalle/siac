@@ -416,7 +416,7 @@ const calculatePracticeDerivedValues = (practice) => {
     simultaneous * groups,
     groups,
     groups,
-    beneficiaries,
+    simultaneous * groups,
     beneficiaries,
   ];
 };
@@ -462,10 +462,10 @@ const calculateScenarioDerivedValues = (items) => {
   return [
     simultaneous,
     groups,
-    simultaneous,
+    simultaneous * groups,
     groupsPerWeek,
     timesInPeriod,
-    beneficiaries,
+    simultaneous * groupsPerWeek,
     beneficiaries,
   ];
 };
