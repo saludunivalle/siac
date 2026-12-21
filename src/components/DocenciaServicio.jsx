@@ -4480,7 +4480,10 @@ const DocenciaServicio = ({
           onBack={() => setWizardStep(4)}
           onFinish={finish}
           onApprove={approve}
-          readOnly={soloLectura || anexoEstaAprobado(anexoFormData)}
+          readOnly={
+            anexoEstaAprobado(anexoFormData) ||
+            (soloLectura && !modoRevisionPendiente)
+          }
         />
       )}
         {!soloLectura && !anexoEstaAprobado(anexoFormData) && (wizardStep === 0 || wizardStep === 4) && (
