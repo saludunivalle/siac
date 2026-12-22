@@ -231,6 +231,8 @@ const DocenciaServicio = ({
       return 0;
     }
   });
+  const [stepTransitionLoading, setStepTransitionLoading] = useState(false);
+  const stepTransitionInProgressRef = useRef(false);
   const [touchedAnexoFields, setTouchedAnexoFields] = useState({});
   const [asignaturasConfiguradas, setAsignaturasConfiguradas] = useState([]);
   const [asignaturasCargadas, setAsignaturasCargadas] = useState(false);
@@ -4297,29 +4299,37 @@ const DocenciaServicio = ({
 
     const goNext = async () => {
       if (soloLectura || anexoEstaAprobado(anexoFormData)) return;
-      if (wizardStep === 0 && !anexoFormData.programaSeleccionado) {
-        alert("Selecciona el programa académico para continuar.");
-        return;
-      }
-      if (wizardStep === 4) {
-        const requiredFields = [
-          "director_nombre", "director_cargo", "director_telefono", "director_correo",
-          "ds_ies_nombre", "ds_ies_cargo", "ds_ies_telefono", "ds_ies_correo",
-          "fecha_formalizacion",
-        ];
-        const invalidField = requiredFields.find((field) => {
-          if (!String(anexoFormData[field] || "").trim()) return true;
-          return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo"]
-            .includes(field) && getContactFieldError(field, anexoFormData[field]);
-        });
-        if (invalidField) {
-          alert("Corrige los campos de correo y teléfono antes de continuar.");
+      if (stepTransitionInProgressRef.current) return;
+      stepTransitionInProgressRef.current = true;
+      setStepTransitionLoading(true);
+      try {
+        if (wizardStep === 0 && !anexoFormData.programaSeleccionado) {
+          alert("Selecciona el programa académico para continuar.");
           return;
         }
+        if (wizardStep === 4) {
+          const requiredFields = [
+            "director_nombre", "director_cargo", "director_telefono", "director_correo",
+            "ds_ies_nombre", "ds_ies_cargo", "ds_ies_telefono", "ds_ies_correo",
+            "fecha_formalizacion",
+          ];
+          const invalidField = requiredFields.find((field) => {
+            if (!String(anexoFormData[field] || "").trim()) return true;
+            return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo"]
+              .includes(field) && getContactFieldError(field, anexoFormData[field]);
+          });
+          if (invalidField) {
+            alert("Corrige los campos de correo y teléfono antes de continuar.");
+            return;
+          }
+        }
+        if (wizardStep === 4 && !(await saveResponsablesEscenario())) return;
+        if (!(await saveCurrentStep())) return;
+        setWizardStep((step) => Math.min(step + 1, steps.length - 1));
+      } finally {
+        stepTransitionInProgressRef.current = false;
+        setStepTransitionLoading(false);
       }
-      if (wizardStep === 4 && !(await saveResponsablesEscenario())) return;
-      if (!(await saveCurrentStep())) return;
-      setWizardStep((step) => Math.min(step + 1, steps.length - 1));
     };
     const handleStepSelect = async (targetStep) => {
       if (targetStep === wizardStep || anexoEstaAprobado(anexoFormData)) return;
@@ -4334,29 +4344,37 @@ const DocenciaServicio = ({
         }
         return;
       }
-      if (targetStep >= 2 && !anexoFormData.programaSeleccionado) {
-        alert("Selecciona el programa académico para continuar.");
-        return;
-      }
-      if (wizardStep === 4 && targetStep > 4) {
-        const requiredFields = [
-          "director_nombre", "director_cargo", "director_telefono", "director_correo",
-          "ds_ies_nombre", "ds_ies_cargo", "ds_ies_telefono", "ds_ies_correo",
-          "fecha_formalizacion",
-        ];
-        const invalidField = requiredFields.find((field) => {
-          if (!String(anexoFormData[field] || "").trim()) return true;
-          return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo"]
-            .includes(field) && getContactFieldError(field, anexoFormData[field]);
-        });
-        if (invalidField) {
-          alert("Corrige los campos de correo y teléfono antes de continuar.");
+      if (stepTransitionInProgressRef.current) return;
+      stepTransitionInProgressRef.current = true;
+      setStepTransitionLoading(true);
+      try {
+        if (targetStep >= 2 && !anexoFormData.programaSeleccionado) {
+          alert("Selecciona el programa académico para continuar.");
           return;
         }
+        if (wizardStep === 4 && targetStep > 4) {
+          const requiredFields = [
+            "director_nombre", "director_cargo", "director_telefono", "director_correo",
+            "ds_ies_nombre", "ds_ies_cargo", "ds_ies_telefono", "ds_ies_correo",
+            "fecha_formalizacion",
+          ];
+          const invalidField = requiredFields.find((field) => {
+            if (!String(anexoFormData[field] || "").trim()) return true;
+            return ["director_telefono", "director_correo", "ds_ies_telefono", "ds_ies_correo"]
+              .includes(field) && getContactFieldError(field, anexoFormData[field]);
+          });
+          if (invalidField) {
+            alert("Corrige los campos de correo y teléfono antes de continuar.");
+            return;
+          }
+        }
+        if (wizardStep === 4 && targetStep > 4 && !(await saveResponsablesEscenario())) return;
+        if (targetStep > wizardStep && !(await saveCurrentStep())) return;
+        setWizardStep(targetStep);
+      } finally {
+        stepTransitionInProgressRef.current = false;
+        setStepTransitionLoading(false);
       }
-      if (wizardStep === 4 && targetStep > 4 && !(await saveResponsablesEscenario())) return;
-      if (targetStep > wizardStep && !(await saveCurrentStep())) return;
-      setWizardStep(targetStep);
     };
     const finish = () => {
       if (anexoFormData.idAnexo && !anexoDirty) {
@@ -4401,6 +4419,7 @@ const DocenciaServicio = ({
           {steps.map((label, index) => (
             <Step key={label}>
               <StepButton
+                disabled={stepTransitionLoading}
                 onClick={() => handleStepSelect(index)}
                 sx={{ cursor: "pointer" }}
               >
@@ -4409,6 +4428,14 @@ const DocenciaServicio = ({
             </Step>
           ))}
         </Stepper>
+        {stepTransitionLoading && (
+          <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 1, mb: 3 }}>
+            <CircularProgress size={22} />
+            <Typography variant="body2" color="text.secondary">
+              Guardando antes de cambiar de paso...
+            </Typography>
+          </Box>
+        )}
 
         {wizardStep === 0 && renderAnexoFormCompleto(0)}
         {wizardStep === 1 && (
